@@ -1,0 +1,12 @@
+# Galaxy J2 2018 launched with Android N
+# So many blobs are pointing to old-style directories
+# (Before /vendor was introduced)
+# So we need some hacks to make camera work
+
+on post-fs-data
+    mkdir /data/oem 0771 camera camera
+    mkdir /data/oem/camera 0771 camera camera
+    rm /data/oem/camera/msm8917_camera_j2y18.xml
+    copy /system/vendor/etc/camera/msm8917_camera_j2y18.xml /data/oem/camera/msm8917_camera_j2y18.xml
+    chown camera camera /data/oem/camera/msm8917_camera_j2y18.xml
+    chmod 0660 /data/oem/camera/msm8917_camera_j2y18.xml

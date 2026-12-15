@@ -1,0 +1,15 @@
+allow rild vendor_secradio_data_file:file create_file_perms;
+allow rild vendor_secradio_data_file:dir rw_dir_perms;
+allow rild diag_device:chr_file rw_file_perms;
+allow rild proc_net:file write;
+allow rild proc_qtaguid_stat:file read;
+
+add_hwservice(rild, hal_radio_channel_hwservice)
+add_hwservice(rild, hal_radio_hwservice)
+add_hwservice(rild, hal_radio_bridge_hwservice)
+add_hwservice(rild, hal_radio_oemhook_hwservice)
+
+binder_call(rild, hal_radio_default)
+
+set_prop(rild, ril_prop)
+get_prop(rild, csc_prop)

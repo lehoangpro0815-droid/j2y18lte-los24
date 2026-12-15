@@ -1,0 +1,13 @@
+# build artifacts
+source/
+out/
+*.img
+*.zip
+
+# imported upstream patch clone (the copied groups are committed)
+patches/.upstream/
+patches/.apply-*.log
+
+# editor / OS noise
+.DS_Store
+*.swp

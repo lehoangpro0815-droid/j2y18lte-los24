@@ -1,0 +1,77 @@
+name: Build LineageOS 24.0 for j2y18lte
+
+# A full Android 17 build needs ~150 GiB free (source ~45 GiB shallow + out).
+# The GitHub-hosted runners have ~86 GiB free after cleanup, so the default
+# value of `runner` will stop at the disk check on purpose: it is there to run
+# on a self-hosted machine or a paid larger runner, not to burn an hour of
+# syncing and then die.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label (needs >=150 GiB free disk)"
+        required: false
+        default: "ubuntu-24.04"
+      min_free_gb:
+        description: "Abort below this much free disk"
+        required: false
+        default: "150"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: los24-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 720
+
+    steps:
+      - name: Checkout port
+        uses: actions/checkout@v4
+
+      - name: Check disk space
+        env:
+          MIN_FREE_GB: ${{ inputs.min_free_gb }}
+        run: |
+          set -euo pipefail
+          avail="$(df -BG --output=avail "$PWD" | tail -1 | tr -dc '0-9')"
+          echo "free disk: ${avail} GiB, required: ${MIN_FREE_GB} GiB"
+          if [ "${avail}" -lt "${MIN_FREE_GB}" ]; then
+            echo "::error::Not enough disk: ${avail} GiB free, ${MIN_FREE_GB} GiB required. Use a self-hosted runner or a larger runner."
+            exit 1
+          fi
+          free -g | head -2
+          nproc
+
+      - name: Install build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git git-lfs gnupg gperf imagemagick lib32z1-dev libelf-dev \
+            liblz4-tool libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
+            schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/repo" https://storage.googleapis.com/git-repo-downloads/repo
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git lfs install --skip-repo
+
+      - name: repo init + sync + patch
+        run: ./setup.sh "$PWD/source"
+
+      - name: Build
+        run: ./build.sh "$PWD/source"
+
+      - name: Upload ROM
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-24.0-j2y18lte
+          path: source/out/target/product/j2y18lte/lineage-24.0-*.zip
+          if-no-files-found: error
+          retention-days: 14

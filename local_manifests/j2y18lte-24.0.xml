@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+
+  <!--
+    Extra projects that LineageOS 24.0 does not carry for this handset.
+    Everything else comes from the official lineage-24.0 manifest.
+  -->
+
+  <!-- KERNEL
+       Samsung MSM8917 3.18.120 with the j2y18lte defconfig
+       (arch/arm/configs/j2y18lte_defconfig).  It is a 32-bit armv7l kernel built
+       with GCC, which is why TARGET_KERNEL_CLANG_COMPILE stays false. -->
+  <project name="youheng7185/android_kernel_samsung_msm8917_camera"
+           path="kernel/samsung/msm8917"
+           remote="github"
+           revision="lineage-19.1"
+           clone-depth="1" />
+
+  <!-- TOOLCHAIN
+       GCC 4.9 for arm-linux-androideabi: dropped from the lineage-24.0
+       manifest, but a 3.18 kernel cannot be built with the clang toolchain
+       that replaced it.  lineage-19.1 is the last branch of that repository;
+       the binaries are a prebuilt toolchain, not Android code, so the branch
+       only has to exist. -->
+  <project name="LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9"
+           path="prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9"
+           remote="github"
+           revision="lineage-19.1"
+           clone-depth="1" />
+
+  <!-- SAMSUNG HALs (macloader, sensors, touch, etc.) -->
+  <project name="LineageOS/android_hardware_samsung"
+           path="hardware/samsung"
+           remote="github"
+           revision="lineage-24.0" />
+
+  <!-- DeviceSettings (Vibrator / touch keys panel in Lineage settings) -->
+  <project name="LineageOS/android_packages_resources_devicesettings"
+           path="packages/resources/devicesettings"
+           remote="github"
+           revision="lineage-24.0" />
+
+</manifest>

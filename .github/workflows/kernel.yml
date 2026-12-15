@@ -77,6 +77,16 @@ jobs:
             https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 gcc
           echo "$PWD/gcc/bin" >> "$GITHUB_PATH"
 
+      - name: Apply the kernel patches
+        run: |
+          set -euxo pipefail
+          cd "$KSRC"
+          if compgen -G "$GITHUB_WORKSPACE/kernel/patches/*.patch" > /dev/null; then
+            git apply -v "$GITHUB_WORKSPACE"/kernel/patches/*.patch
+          else
+            echo "no kernel patches"
+          fi
+
       - name: Merge the Android 17 fragment into j2y18lte_defconfig
         run: |
           set -euxo pipefail

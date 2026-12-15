@@ -1,0 +1,19 @@
+--- a/kernel/bpf/verifier.c
++++ b/kernel/bpf/verifier.c
+@@ -202,6 +202,7 @@
+ 	struct verifier_state_list **explored_states; /* search pruning optimization */
+ 	struct bpf_map *used_maps[MAX_USED_MAPS]; /* array of map's used by eBPF program */
+ 	u32 used_map_cnt;		/* number of used maps */
++	bool allow_ptr_leaks;		/* set when the caller may read map pointers */
+ };
+ 
+ /* verbose verifier prints what it's seeing
+@@ -315,7 +316,7 @@
+ 	[BPF_EXIT >> 4] = "exit",
+ };
+ 
+-static void print_bpf_insn(const struct bpf_verifier_env *env,
++static void print_bpf_insn(const struct verifier_env *env,
+ 			   const struct bpf_insn *insn)
+ {
+ 	u8 class = BPF_CLASS(insn->code);

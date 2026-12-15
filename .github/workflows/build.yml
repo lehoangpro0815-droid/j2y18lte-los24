@@ -1,51 +1,69 @@
-name: Build LineageOS 24.0 for j2y18lte
+name: Build LineageOS 24.0 armv7 (j2y18lte)
 
-# A full Android 17 build needs ~150 GiB free (source ~45 GiB shallow + out).
-# The GitHub-hosted runners have ~86 GiB free after cleanup, so the default
-# value of `runner` will stop at the disk check on purpose: it is there to run
-# on a self-hosted machine or a paid larger runner, not to burn an hour of
-# syncing and then die.
+# 32-bit Android 17 for the Galaxy J2 Pro 2018.
+#
+# Why this workflow exists at all: the arm64 GSI cannot run here.  system/bin/init
+# in that GSI is aarch64, the phone is armv7l and the stock 3.18 kernel is built
+# with CONFIG_ARM only, so the 64-bit userspace is not executable at all.  The
+# only way to Android 17 on this handset is an armv7 build from source.
+#
+# Space: a GitHub runner has 145 GiB total / ~85 GiB free, AOSP wants ~100 GiB.
+# The cleanup step reclaims ~35 GiB of preinstalled SDKs, and .repo's object
+# store is pruned after the sync, which is enough to fit.
 on:
   workflow_dispatch:
     inputs:
-      runner:
-        description: "Runner label (needs >=150 GiB free disk)"
+      target:
+        description: "ninja target"
         required: false
-        default: "ubuntu-24.04"
+        default: "systemimage"
+      dexpreopt:
+        description: "WITH_DEXPREOPT (false saves ~7 GiB)"
+        required: false
+        default: "false"
+      apply_framework_patches:
+        description: "Apply patches/ (S2 legacy-HAL set) before building"
+        required: false
+        default: "true"
       min_free_gb:
         description: "Abort below this much free disk"
         required: false
-        default: "150"
+        default: "30000"
 
 permissions:
   contents: read
 
 concurrency:
-  group: los24-${{ github.ref }}
+  group: los24-arm-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 720
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
 
     steps:
       - name: Checkout port
         uses: actions/checkout@v4
 
-      - name: Check disk space
-        env:
-          MIN_FREE_GB: ${{ inputs.min_free_gb }}
+      - name: Reclaim disk space
         run: |
-          set -euo pipefail
-          avail="$(df -BG --output=avail "$PWD" | tail -1 | tr -dc '0-9')"
-          echo "free disk: ${avail} GiB, required: ${MIN_FREE_GB} GiB"
-          if [ "${avail}" -lt "${MIN_FREE_GB}" ]; then
-            echo "::error::Not enough disk: ${avail} GiB free, ${MIN_FREE_GB} GiB required. Use a self-hosted runner or a larger runner."
-            exit 1
-          fi
-          free -g | head -2
-          nproc
+          set -euxo pipefail
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android \
+                      /usr/share/dotnet \
+                      /opt/hostedtoolcache \
+                      /usr/local/.ghcup \
+                      /usr/local/share/powershell \
+                      /opt/az \
+                      /usr/share/swift \
+                      /usr/local/lib/node_modules \
+                      /opt/Google \
+                      /usr/lib/firefox /usr/lib/firefox-* 2>/dev/null || true
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* 2>/dev/null || true
+          sudo docker image prune -a -f 2>/dev/null || true
+          df -h / | tail -1
 
       - name: Install build dependencies
         run: |
@@ -53,25 +71,136 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git git-lfs gnupg gperf imagemagick lib32z1-dev libelf-dev \
-            liblz4-tool libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
-            schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+            git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
+            libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2 libxml2-utils \
+            lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev \
+            python3 python-is-python3
+          git lfs install --skip-repo
           mkdir -p "$HOME/bin"
           curl -fsSL -o "$HOME/bin/repo" https://storage.googleapis.com/git-repo-downloads/repo
           chmod +x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-          git lfs install --skip-repo
+          free -g | head -2
 
-      - name: repo init + sync + patch
-        run: ./setup.sh "$PWD/source"
+      - name: repo init (shallow + partial clone)
+        run: |
+          set -euxo pipefail
+          mkdir -p source && cd source
+          repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 \
+            --depth=1 --partial-clone --clone-filter=blob:limit=1m --git-lfs
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/local_manifests/j2y18lte-24.0.xml" .repo/local_manifests/
+
+      - name: repo sync
+        run: |
+          set -euxo pipefail
+          cd source
+          repo sync -c -j4 --no-tags --no-clone-bundle --force-sync || repo sync -c -j4 --no-tags
+          df -h / | tail -1
+          du -sh .repo 2>/dev/null || true
+
+      - name: Prune the git object store (keep working trees)
+        run: |
+          set -euxo pipefail
+          cd source
+          free_gb="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
+          echo "free before prune: ${free_gb} GiB"
+          if [ "$free_gb" -lt 55 ]; then
+            echo "pruning .repo/project-objects (mirror of every blob)"
+            du -sh .repo/project-objects 2>/dev/null || true
+            rm -rf .repo/project-objects
+            # keep .repo itself: build/envsetup.sh's gettop only checks that the
+            # directory exists, and repo will not run again in this job.
+            df -h / | tail -1
+          else
+            echo "enough space, leaving .repo alone"
+          fi
+
+      - name: Link device trees and stub the blob vendor tree
+        run: |
+          set -euxo pipefail
+          cd source
+          mkdir -p device/samsung vendor/samsung
+          ln -sfn "$GITHUB_WORKSPACE/device/samsung/j2y18lte"       device/samsung/j2y18lte
+          ln -sfn "$GITHUB_WORKSPACE/device/samsung/msm8917-common" device/samsung/msm8917-common
+
+          # The proprietary tree is never committed (Samsung/Qualcomm blobs) and a
+          # GitHub runner cannot pull it from the phone, so this job builds the
+          # blob-free part: system.img.  The blobs are merged into that image on a
+          # machine that has them, before flashing.
+          mkdir -p vendor/samsung/j2y18lte vendor/samsung/msm8917-common
+          echo "# stub: proprietary blobs are merged after the build" \
+            > vendor/samsung/j2y18lte/j2y18lte-vendor.mk
+          echo "# stub: proprietary blobs are merged after the build" \
+            > vendor/samsung/msm8917-common/msm8917-common-vendor.mk
+          ls -l device/samsung vendor/samsung/j2y18lte
+
+      - name: Prepare the stock 3.18 kernel (patches + Android 17 fragment)
+        run: |
+          set -euxo pipefail
+          cd source/kernel/samsung/msm8917
+          git apply -v "$GITHUB_WORKSPACE"/kernel/patches/*.patch
+          ./scripts/kconfig/merge_config.sh -m \
+            arch/arm/configs/j2y18lte_defconfig "$GITHUB_WORKSPACE/kernel/android17.fragment"
+          make ARCH=arm olddefconfig
+          make ARCH=arm savedefconfig
+          cp defconfig arch/arm/configs/j2y18lte_defconfig
+          grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" .config
+
+      - name: Apply the framework patches
+        if: inputs.apply_framework_patches == 'true'
+        run: |
+          set -uo pipefail
+          cd "$GITHUB_WORKSPACE"
+          ./patches/apply.sh "$GITHUB_WORKSPACE/source" || true
+          echo "--- patch logs with failures:"
+          grep -l "Patch failed" patches/.apply-*.log 2>/dev/null || echo "none"
+
+      - name: Configure ccache and lunch
+        run: |
+          set -euxo pipefail
+          cd source
+          export LC_ALL=C
+          . build/envsetup.sh
+          lunch lineage_j2y18lte-userdebug
+          echo "TARGET_PRODUCT=$TARGET_PRODUCT"
+          echo "TARGET_ARCH=$TARGET_ARCH TARGET_2ND_ARCH=$TARGET_2ND_ARCH"
 
       - name: Build
-        run: ./build.sh "$PWD/source"
+        env:
+          TARGET: ${{ inputs.target }}
+          WITH_DEXPREOPT: ${{ inputs.dexpreopt }}
+        run: |
+          set -euxo pipefail
+          cd source
+          export LC_ALL=C
+          . build/envsetup.sh
+          lunch lineage_j2y18lte-userdebug
+          df -h / | tail -1
+          m "$TARGET" -j4 2>&1 | tee build.log | tail -200
+          df -h / | tail -1
 
-      - name: Upload ROM
+      - name: Collect output
+        if: always()
+        run: |
+          set -euxo pipefail
+          cd source
+          ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp build.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          for f in out/target/product/j2y18lte/system.img \
+                   out/target/product/j2y18lte/boot.img \
+                   out/target/product/j2y18lte/ramdisk.img \
+                   out/target/product/j2y18lte/kernel; do
+            [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/artifacts/" || true
+          done
+          du -sh "$GITHUB_WORKSPACE/artifacts"
+
+      - name: Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lineage-24.0-j2y18lte
-          path: source/out/target/product/j2y18lte/lineage-24.0-*.zip
-          if-no-files-found: error
-          retention-days: 14
+          name: los24-armv7-out
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7

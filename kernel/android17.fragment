@@ -1,0 +1,36 @@
+# Kernel configuration for Android 17 userspace on the stock 3.18.120 kernel.
+#
+# merged on top of arch/arm/configs/j2y18lte_defconfig with
+# scripts/kconfig/merge_config.sh.
+#
+# Why each option: Android 12+ (and therefore 17) expects eBPF for traffic
+# accounting/tethering.  The 3.18 tree carries the bpf syscall and the cls/act
+# bpf classifiers already, they are simply switched off in the Samsung
+# defconfig.  Turning them on here removes the need for most of the
+# NetworkStack/Connectivity/xt_qtaguid workarounds that the Galaxy S2 patch set
+# needs (its 3.0 kernel has no bpf at all).
+CONFIG_BPF_SYSCALL=y
+CONFIG_NET_CLS_BPF=y
+CONFIG_NET_CLS_ACT=y
+CONFIG_NET_ACT_BPF=y
+
+# APEX payloads and "adb remount" need overlayfs.  Present in 3.18, disabled in
+# the Samsung defconfig.
+CONFIG_OVERLAY_FS=y
+
+# Binder: no binderfs before 4.19, so the classic char devices stay.
+CONFIG_ANDROID_BINDER_IPC=y
+CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
+
+# Memory cgroups are voluntary on 4.20+ (PSI is not backportable to 3.18, so
+# lmkd has to use memcg pressure instead of PSI - see patches/system_memory_lmkd).
+# Enabled here so that experiment is possible; drop the line if it destabilises
+# the stock Samsung Kconfig.
+CONFIG_MEMCG=y
+CONFIG_MEMCG_SWAP=n
+CONFIG_MEMCG_KMEM=n
+
+# Needed by the legacy camera / ion paths and by sdcardfs users.
+CONFIG_EXT4_FS=y
+CONFIG_FUSE_FS=y
+CONFIG_SDCARD_FS=y

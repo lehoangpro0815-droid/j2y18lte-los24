@@ -1,0 +1,129 @@
+name: Build the 3.18 kernel with the Android 17 config
+
+# The kernel is the part that can be built on a free runner: it needs ~2 GiB of
+# disk and ~20 minutes.  This job compiles the stock Samsung 3.18.120 tree with
+# kernel/android17.fragment merged into j2y18lte_defconfig and fails if the
+# options the framework needs (eBPF, overlayfs, binder) did not survive
+# olddefconfig.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "Kernel repository"
+        required: false
+        default: "https://github.com/youheng7185/android_kernel_samsung_msm8917_camera"
+      kernel_ref:
+        description: "Branch"
+        required: false
+        default: "lineage-19.1"
+      kernel_commit:
+        description: "Pinned commit (empty = tip of the branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k318-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ARCH: arm
+  CROSS_COMPILE: arm-linux-androideabi-
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout port
+        uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ca-certificates cpio curl flex \
+            libssl-dev python3 rsync zip
+          free -g | head -2
+          df -h . | tail -1
+
+      - name: Fetch kernel and the GCC 4.9 toolchain
+        env:
+          KERNEL_REPO: ${{ inputs.kernel_repo }}
+          KERNEL_REF: ${{ inputs.kernel_ref }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit }}
+        run: |
+          set -euxo pipefail
+          git clone -q --depth 1 --branch "$KERNEL_REF" "$KERNEL_REPO" kernel
+          cd kernel
+          if [ -n "$KERNEL_COMMIT" ] && [ "$(git rev-parse HEAD)" != "$KERNEL_COMMIT" ]; then
+            git fetch -q --depth 1 origin "$KERNEL_COMMIT"
+            git checkout -q FETCH_HEAD
+          fi
+          git log -1 --format='%H %ad %s' --date=short | tee ../kernel-source.txt
+          cd ..
+
+          # The Android 17 LineageOS manifest dropped GCC; a 3.18 kernel needs it.
+          git clone -q --depth 1 --branch lineage-19.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 gcc
+          echo "$PWD/gcc/bin" >> "$GITHUB_PATH"
+
+      - name: Merge the Android 17 fragment into j2y18lte_defconfig
+        run: |
+          set -euxo pipefail
+          cd kernel
+          ./scripts/kconfig/merge_config.sh -m \
+            arch/arm/configs/j2y18lte_defconfig ../kernel/android17.fragment
+          make ARCH=arm olddefconfig
+          cp .config ../kernel.config
+          python3 - <<'EOF'
+          want = {
+              'CONFIG_BPF_SYSCALL': 'y',
+              'CONFIG_NET_CLS_BPF': 'y',
+              'CONFIG_NET_CLS_ACT': 'y',
+              'CONFIG_OVERLAY_FS': 'y',
+              'CONFIG_ANDROID_BINDER_IPC': 'y',
+              'CONFIG_SECCOMP_FILTER': 'y',
+          }
+          got = {}
+          for line in open('.config'):
+              line = line.strip()
+              if line.startswith('# ') and line.endswith(' is not set'):
+                  got[line[2:-11]] = 'n'
+              elif '=' in line and not line.startswith('#'):
+                  k, v = line.split('=', 1)
+                  got[k] = v
+          bad = {k: (got.get(k), v) for k, v in want.items() if got.get(k) != v}
+          print('checked:', {k: got.get(k) for k in want})
+          if bad:
+              raise SystemExit('options did not stick: %s' % bad)
+          EOF
+          make ARCH=arm kernelrelease | tee ../kernelrelease.txt
+
+      - name: Build zImage and device trees
+        run: |
+          set -euxo pipefail
+          cd kernel
+          make -j"$(nproc)" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" zImage
+          ls -l arch/arm/boot/zImage
+          # Samsung ships the DTB separately (BOARD_KERNEL_SEPARATED_DT), and the
+          # board variants live under arch/arm/boot/dts/samsung/msm8917.
+          make -j"$(nproc)" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" \
+            arch/arm/boot/dts/samsung/msm8917/msm8917-sec-j2y18lte-mea-open-r04.dtb || true
+          find arch/arm/boot/dts/samsung/msm8917 -name 'msm8917-sec-j2y18lte*-r04.dtb' -ls || true
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-3.18.120-android17
+          path: |
+            kernel/arch/arm/boot/zImage
+            kernel.config
+            kernelrelease.txt
+            kernel-source.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -27,13 +27,13 @@ CONFIG_OVERLAY_FS=y
 CONFIG_ANDROID_BINDER_IPC=y
 CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
 
-# Memory cgroups are voluntary on 4.20+ (PSI is not backportable to 3.18, so
-# lmkd has to use memcg pressure instead of PSI - see patches/system_memory_lmkd).
-# Enabled here so that experiment is possible; drop the line if it destabilises
-# the stock Samsung Kconfig.
-CONFIG_MEMCG=y
-CONFIG_MEMCG_SWAP=n
-CONFIG_MEMCG_KMEM=n
+# Memory cgroups stay OFF.  Samsung's swap.h dereferences struct mem_cgroup
+# whenever CONFIG_MEMCG is set without CONFIG_MEMCG_SWAP +
+# CONFIG_MEMCG_FORCE_USE_VM_SWAPPINESS, and init/main.c does not include
+# memcontrol.h, so 'make zImage' dies in init/ with 'dereferencing pointer to
+# incomplete type' (run 49474834169).  The phone already runs LineageOS 18.1 on
+# this very defconfig with MEMCG=n, and lmkd falls back to vmstat/meminfo, so
+# leaving it off costs nothing.
 
 # Needed by the legacy camera / ion paths and by sdcardfs users.
 CONFIG_EXT4_FS=y

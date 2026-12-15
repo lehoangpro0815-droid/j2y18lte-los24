@@ -34,10 +34,4 @@
            remote="github"
            revision="lineage-24.0" />
 
-  <!-- DeviceSettings (Vibrator / touch keys panel in Lineage settings) -->
-  <project name="LineageOS/android_packages_resources_devicesettings"
-           path="packages/resources/devicesettings"
-           remote="github"
-           revision="lineage-24.0" />
-
 </manifest>

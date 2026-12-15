@@ -35,6 +35,20 @@ CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
 # this very defconfig with MEMCG=n, and lmkd falls back to vmstat/meminfo, so
 # leaving it off costs nothing.
 
+# The Samsung tree's include/trace/events/msm_cam.h includes "msm_isp.h"
+# directly and the camera_v2/Makefile only exports the isp/ directory as a
+# -I flag to the isp/ subdir, so the camera driver cannot build on this tree
+# at all (run 49475748885, 'fatal error: msm_isp.h: No such file').  This port
+# keeps the *stock* camera userspace HAL and its 7.1.1 blobs; the kernel camera
+# driver (CONFIG_MSMB_CAMERA) is built from Samsung's own prebuilt modules or
+# left to the previous image, not recompiled here.
+CONFIG_MSMB_CAMERA=n
+# CONFIG_MSM_CAMERA_SENSOR is not set
+# CONFIG_MSMB_JPEG is not set
+# CONFIG_MSM_JPEGDMA is not set
+# CONFIG_MSM_FD is not set
+CONFIG_MSM_VIDC_V4L2=n
+
 # Needed by the legacy camera / ion paths and by sdcardfs users.
 CONFIG_EXT4_FS=y
 CONFIG_FUSE_FS=y

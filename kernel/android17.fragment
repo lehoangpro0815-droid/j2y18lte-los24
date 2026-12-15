@@ -10,9 +10,14 @@
 # NetworkStack/Connectivity/xt_qtaguid workarounds that the Galaxy S2 patch set
 # needs (its 3.0 kernel has no bpf at all).
 CONFIG_BPF_SYSCALL=y
+# netd attaches its programs with 'tc filter ... ingress', which needs
+# sch_ingress + cls_bpf + the act framework.  CONFIG_NET_ACT_BPF does not exist
+# in this 3.18 tree (it landed in 3.18 upstream but Samsung dropped the file),
+# and it is not needed for the ingress path Android uses.
+CONFIG_NET_SCHED=y
+CONFIG_NET_SCH_INGRESS=y
 CONFIG_NET_CLS_BPF=y
 CONFIG_NET_CLS_ACT=y
-CONFIG_NET_ACT_BPF=y
 
 # APEX payloads and "adb remount" need overlayfs.  Present in 3.18, disabled in
 # the Samsung defconfig.

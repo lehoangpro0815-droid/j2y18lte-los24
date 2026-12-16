@@ -342,6 +342,16 @@ jobs:
           "$NINJA" -f "$NINJA_FILE" -j4 "$TARGET" 2>&1 | tee build.log
           df -h / | tail -1
 
+          # ramdisk and bootimage are not dependencies of systemimage.  Build
+          # them afterwards, separately and tolerantly: a failure here must
+          # not throw away the hours spent on systemimage, and the boot.img
+          # can always be packed locally with local/mkbootimg-los24.sh.
+          if [ "$TARGET" = systemimage ]; then
+            "$NINJA" -f "$NINJA_FILE" -j4 ramdisk bootimage \
+              2>&1 | tee -a build.log || true
+            ls -l out/target/product/j2y18lte/{ramdisk.img,boot.img} 2>/dev/null || true
+          fi
+
       - name: Save compiler cache
         if: always()
         uses: actions/cache/save@v4

@@ -63,6 +63,11 @@ endif
 TARGET_KERNEL_ARCH := arm
 TARGET_KERNEL_SOURCE := kernel/samsung/msm8917
 TARGET_KERNEL_CLANG_COMPILE := false
+# The kernel is built by .github/workflows/kernel.yml (stock 3.18.120 from
+# youheng7185/android_kernel_samsung_msm8917_camera lineage-19.1 + the S2
+# armv7 patches + kernel/android17.fragment) and committed here so the
+# system/boot image build does not have to compile it too.
+TARGET_PREBUILT_KERNEL := device/samsung/msm8917-common/prebuilt/zImage
 
 # FM
 BOARD_HAS_QCA_FM_SOC := "cherokee"

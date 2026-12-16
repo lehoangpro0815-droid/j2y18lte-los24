@@ -44,10 +44,25 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      # The build is CPU-bound and the job limit is 6 h, so keep the compiler
+      # cache between runs; the first run is still a cold build.
+      USE_CCACHE: "1"
+      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_COMPRESS: "1"
+      CCACHE_MAXSIZE: 5G
 
     steps:
       - name: Checkout port
         uses: actions/checkout@v4
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-los24-armv7-${{ github.run_id }}
+          restore-keys: |
+            ccache-los24-armv7-
 
       - name: Reclaim disk space
         run: |
@@ -226,14 +241,22 @@ jobs:
           cd source
           export LC_ALL=C
           . build/envsetup.sh
-          lunch lineage_j2y18lte-userdebug
+          lunch lineage_j2y18lte-cp2a-userdebug
           df -h / | tail -1
           m "$TARGET" -j4 2>&1 | tee build.log | tail -200
           df -h / | tail -1
 
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-los24-armv7-${{ github.run_id }}
+
       - name: Collect output
         if: always()
         run: |
+
           set -euxo pipefail
           cd source
           ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true

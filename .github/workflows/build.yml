@@ -104,6 +104,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root = ET.parse('/tmp/manifest.xml').getroot()
           paths = [p.get('path') for p in root.findall('project')]
+          paths = sorted({p for p in paths if p})
           # Core build first, so a broken manifest fails early; the big optional
           # trees last.
           order = ('build/', 'bionic/', 'art/', 'libcore/', 'external/',

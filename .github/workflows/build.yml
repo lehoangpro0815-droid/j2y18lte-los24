@@ -29,9 +29,9 @@ on:
         required: false
         default: "true"
       min_free_gb:
-        description: "Abort below this much free disk"
+        description: "Abort below this much free disk after the pre-analysis prune"
         required: false
-        default: "30000"
+        default: "20"
 
 permissions:
   contents: read
@@ -239,6 +239,8 @@ jobs:
           grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" .config
 
       - name: Prune source trees the system image does not use
+        env:
+          MIN_FREE_GB: ${{ inputs.min_free_gb }}
         run: |
           set -euxo pipefail
           cd source
@@ -262,7 +264,8 @@ jobs:
                  prebuilts/abi-dumps prebuilts/fullsdk*
           df -h / | tail -1
           free=$(df -k / | awk 'NR==2 {print $4}')
-          if [ "$free" -lt 26000000 ]; then
+          need=$(( ${MIN_FREE_GB:-20} * 1000000 ))
+          if [ "$free" -lt "$need" ]; then
             echo "only $((free / 1024)) MiB free, the build will not fit" >&2
             exit 1
           fi
@@ -293,9 +296,50 @@ jobs:
           # without waiting for the build.
           m nothing -j4 2>&1 | tee soong.log
           df -h / | tail -1
+
+          # Analysis done: drop the source trees that no systemimage rule reads.
+          # They had to exist for soong_build (they own module types and
+          # filegroups), but nothing on this target compiles them.  Deleting
+          # them now is what makes the build fit on the runner.
+          #
+          # Which trees are safe is decided by ninja itself, not by a guess:
+          # `-t inputs` lists every file the target transitively reads, so a
+          # tree that shows up there is kept.  cts/ for instance defines
+          # modules soong needs but is not an input of systemimage, whereas
+          # prebuilts/vndk is packaged by the VNDK APEX and must stay.
+          NINJA=prebuilts/build-tools/linux-x86/bin/ninja
+          NINJA_FILE=$(ls out/combined-*.ninja | head -1)
+          echo "graph: $NINJA_FILE"
+          if "$NINJA" -f "$NINJA_FILE" -t inputs "$TARGET" \
+               > /tmp/target-inputs.txt 2>/tmp/target-inputs.err; then
+            echo "systemimage inputs: $(wc -l < /tmp/target-inputs.txt) files"
+            PRUNE_LIST="cts test prebuilts/vndk kernel/prebuilts kernel/tests
+                        kernel/samsung trusty device/google device/generic
+                        device/sample"
+          else
+            # Older ninja has no `-t inputs`; only remove trees that are
+            # certainly not inputs of a system image.
+            cat /tmp/target-inputs.err
+            PRUNE_LIST="trusty device/google device/generic device/sample"
+          fi
+          for d in $PRUNE_LIST; do
+            [ -e "$d" ] || continue
+            if [ -s /tmp/target-inputs.txt ] && grep -q "^$d/" /tmp/target-inputs.txt; then
+              echo "keep $d (input of $TARGET)"
+              continue
+            fi
+            du -sh "$d"
+            rm -rf "$d"
+          done
+          df -h / | tail -1
+
+          # Call ninja on the generated graph instead of `m`: `m` would notice
+          # the deleted Android.bp files and re-run soong_build, which would
+          # fail on the modules that lived in the deleted trees.
+          echo "building $TARGET with $NINJA_FILE"
           # No `| tail`: the job output has to show progress while a
           # cold armv7 build runs for hours.
-          m "$TARGET" -j4 2>&1 | tee build.log
+          "$NINJA" -f "$NINJA_FILE" -j4 "$TARGET" 2>&1 | tee build.log
           df -h / | tail -1
 
       - name: Save compiler cache
@@ -313,9 +357,11 @@ jobs:
           cd source
           ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          cp build.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
-          cp soong.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
-          cp sync.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          # Only the tail of the logs: a cold armv7 build log is hundreds of
+          # megabytes and the interesting part is always the end.
+          for f in build.log soong.log sync.log; do
+            [ -f "$f" ] && tail -c 4000000 "$f" > "$GITHUB_WORKSPACE/artifacts/$f" || true
+          done
           for f in out/target/product/j2y18lte/system.img \
                    out/target/product/j2y18lte/boot.img \
                    out/target/product/j2y18lte/ramdisk.img \

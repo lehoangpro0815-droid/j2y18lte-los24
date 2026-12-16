@@ -50,7 +50,7 @@ jobs:
       USE_CCACHE: "1"
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_COMPRESS: "1"
-      CCACHE_MAXSIZE: 5G
+      CCACHE_MAXSIZE: 2G
 
     steps:
       - name: Checkout port
@@ -191,13 +191,21 @@ jobs:
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
 
-      - name: Link device trees and stub the blob vendor tree
+      - name: Install the device trees and stub the blob vendor tree
         run: |
           set -euxo pipefail
           cd source
           mkdir -p device/samsung vendor/samsung
-          ln -sfn "$GITHUB_WORKSPACE/device/samsung/j2y18lte"       device/samsung/j2y18lte
-          ln -sfn "$GITHUB_WORKSPACE/device/samsung/msm8917-common" device/samsung/msm8917-common
+          # Copy, do not symlink: Soong builds .module_paths/AndroidProducts.mk
+          # .list with a walk that does not descend into symlinks, so a linked
+          # device tree is invisible and `lunch` says
+          #   Cannot locate config makefile for product "lineage_j2y18lte".
+          for d in j2y18lte msm8917-common; do
+            rm -rf "device/samsung/$d"
+            mkdir -p "device/samsung/$d"
+            tar -C "$GITHUB_WORKSPACE/device/samsung/$d" \
+                --exclude=.git -cf - . | tar -C "device/samsung/$d" -xf -
+          done
 
           # The proprietary tree is never committed (Samsung/Qualcomm blobs) and a
           # GitHub runner cannot pull it from the phone, so this job builds the
@@ -222,6 +230,27 @@ jobs:
           cp defconfig arch/arm/configs/j2y18lte_defconfig
           grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" .config
 
+      - name: Prune source trees the system image does not use
+        run: |
+          set -euxo pipefail
+          cd source
+          df -h / | tail -1
+          # The sync leaves ~21 GiB free and an armv7 AOSP 17 out/ needs more
+          # than that.  Everything below is outside systemimage's dependency
+          # graph: CTS/VTS tests, the NDK/PDK snapshots and the QEMU kernels.
+          for d in cts test prebuilts/vndk prebuilts/module_sdk \
+                   prebuilts/qemu-kernel prebuilts/abi-dumps; do
+            [ -d "$d" ] && du -sh "$d" || true
+          done
+          rm -rf cts test prebuilts/vndk prebuilts/module_sdk \
+                 prebuilts/qemu-kernel prebuilts/abi-dumps prebuilts/fullsdk*
+          df -h / | tail -1
+          free=$(df -k / | awk 'NR==2 {print $4}')
+          if [ "$free" -lt 26000000 ]; then
+            echo "only $((free / 1024)) MiB free, the build will not fit" >&2
+            exit 1
+          fi
+
       - name: Configure ccache and lunch
         run: |
           set -euxo pipefail
@@ -243,7 +272,9 @@ jobs:
           . build/envsetup.sh
           lunch lineage_j2y18lte-cp2a-userdebug
           df -h / | tail -1
-          m "$TARGET" -j4 2>&1 | tee build.log | tail -200
+          # No `| tail`: the job output has to show progress while a
+          # cold armv7 build runs for hours.
+          m "$TARGET" -j4 2>&1 | tee build.log
           df -h / | tail -1
 
       - name: Save compiler cache

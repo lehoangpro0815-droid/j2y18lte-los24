@@ -8,8 +8,11 @@ name: Build LineageOS 24.0 armv7 (j2y18lte)
 # only way to Android 17 on this handset is an armv7 build from source.
 #
 # Space: a GitHub runner has 145 GiB total / ~85 GiB free, AOSP wants ~100 GiB.
-# The cleanup step reclaims ~35 GiB of preinstalled SDKs, and .repo's object
-# store is pruned after the sync, which is enough to fit.
+# The cleanup step reclaims ~35 GiB of preinstalled SDKs.  A plain `repo sync`
+# still overflows that, because it keeps a full object store for every project
+# while it writes the working trees (peak ~2x the source).  So the sync below
+# runs in chunks and drops the object stores after every chunk: the checked-out
+# trees stay, the objects go, and the peak stays around one source tree.
 on:
   workflow_dispatch:
     inputs:
@@ -82,39 +85,77 @@ jobs:
           echo "$HOME/bin" >> "$GITHUB_PATH"
           free -g | head -2
 
-      - name: repo init (shallow + partial clone)
+      - name: repo init (shallow)
         run: |
           set -euxo pipefail
           mkdir -p source && cd source
           repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 \
-            --depth=1 --partial-clone --clone-filter=blob:limit=1m --git-lfs
+            --depth=1 --git-lfs
           mkdir -p .repo/local_manifests
           cp "$GITHUB_WORKSPACE/local_manifests/j2y18lte-24.0.xml" .repo/local_manifests/
 
-      - name: repo sync
+      - name: repo sync in size-bounded chunks
         run: |
           set -euxo pipefail
           cd source
-          repo sync -c -j4 --no-tags --no-clone-bundle --force-sync || repo sync -c -j4 --no-tags
-          df -h / | tail -1
-          du -sh .repo 2>/dev/null || true
-
-      - name: Prune the git object store (keep working trees)
-        run: |
-          set -euxo pipefail
-          cd source
-          free_gb="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
-          echo "free before prune: ${free_gb} GiB"
-          if [ "$free_gb" -lt 55 ]; then
-            echo "pruning .repo/project-objects (mirror of every blob)"
-            du -sh .repo/project-objects 2>/dev/null || true
-            rm -rf .repo/project-objects
-            # keep .repo itself: build/envsetup.sh's gettop only checks that the
-            # directory exists, and repo will not run again in this job.
+          : > sync.log
+          repo manifest -o /tmp/manifest.xml
+          python3 - <<'PY' > /tmp/chunks.txt
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/manifest.xml').getroot()
+          paths = [p.get('path') for p in root.findall('project')]
+          # Core build first, so a broken manifest fails early; the big optional
+          # trees last.
+          order = ('build/', 'bionic/', 'art/', 'libcore/', 'external/',
+                   'frameworks/', 'system/', 'packages/', 'hardware/',
+                   'vendor/', 'device/', 'prebuilts/', 'kernel/', 'tools/',
+                   'test/', 'cts/')
+          def rank(p):
+              for i, pre in enumerate(order):
+                  if p.startswith(pre):
+                      return i
+              return len(order)
+          paths.sort(key=lambda p: (rank(p), p))
+          CHUNK = 50
+          for i in range(0, len(paths), CHUNK):
+              print(' '.join(paths[i:i + CHUNK]))
+          PY
+          mapfile -t CHUNKS < /tmp/chunks.txt
+          total=${#CHUNKS[@]}
+          echo "syncing $total chunks"
+          for i in "${!CHUNKS[@]}"; do
+            read -r -a paths <<< "${CHUNKS[$i]}"
+            echo "### chunk $((i + 1))/$total: ${#paths[@]} projects"
+            ok=0
+            for attempt in 1 2 3; do
+              if repo sync -c -j6 --no-tags --no-clone-bundle --force-sync \
+                   "${paths[@]}" >> sync.log 2>&1; then
+                ok=1
+                break
+              fi
+              echo "chunk $((i + 1)) attempt $attempt failed" >> sync.log
+              sleep 10
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "chunk $((i + 1)) failed:"
+              tail -120 sync.log
+              exit 1
+            fi
+            # The work trees are checked out now; the object stores are only
+            # needed by repo, which never runs again in this job.  Dropping
+            # them after every chunk keeps the peak near one source tree
+            # instead of objects + trees.
+            find .repo/project-objects -type d -name objects -prune \
+              -exec rm -rf {} + 2>/dev/null || true
             df -h / | tail -1
-          else
-            echo "enough space, leaving .repo alone"
-          fi
+          done
+          echo "=== sync complete"
+          du -sh . .repo 2>/dev/null || true
+          for f in build/make/core/main.mk build/soong/Android.bp \
+                   bionic/libc/Android.bp frameworks/base/Android.bp \
+                   system/core/init/Android.bp; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
 
       - name: Link device trees and stub the blob vendor tree
         run: |
@@ -188,6 +229,7 @@ jobs:
           ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp build.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp sync.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
           for f in out/target/product/j2y18lte/system.img \
                    out/target/product/j2y18lte/boot.img \
                    out/target/product/j2y18lte/ramdisk.img \

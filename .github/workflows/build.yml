@@ -121,8 +121,15 @@ jobs:
           python3 - <<'PY' > /tmp/chunks.txt
           import xml.etree.ElementTree as ET
           root = ET.parse('/tmp/manifest.xml').getroot()
-          paths = [p.get('path') for p in root.findall('project')]
+          # AOSP-toplevel projects (toolchain/pgo-profiles, device/common,
+          # trusty/, kernel/prebuilts/...) are written by `repo manifest -o`
+          # without a path attribute because their path equals their name; the
+          # first version of this filter dropped them, and the build then died
+          # on toolchain/pgo-profiles/sampling/afdo_profiles.mk.
+          paths = [p.get('path') or p.get('name') for p in root.findall('project')]
           paths = sorted({p for p in paths if p})
+          if 'toolchain/pgo-profiles' not in paths:
+              raise SystemExit('manifest is missing toolchain/pgo-profiles')
           # Core build first, so a broken manifest fails early; the big optional
           # trees last.
           order = ('build/', 'bionic/', 'art/', 'libcore/', 'external/',
@@ -187,7 +194,8 @@ jobs:
           fi
           for f in build/make/core/main.mk build/soong/Android.bp \
                    bionic/libc/Android.bp frameworks/base/Android.bp \
-                   system/core/init/Android.bp; do
+                   system/core/init/Android.bp \
+                   toolchain/pgo-profiles/sampling/afdo_profiles.mk; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
 

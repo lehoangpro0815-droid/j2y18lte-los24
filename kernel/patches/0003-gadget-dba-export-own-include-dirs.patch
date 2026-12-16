@@ -1,0 +1,18 @@
+--- a/drivers/usb/gadget/Makefile	2026-12-16 16:03:54.718784173 +0700
++++ b/drivers/usb/gadget/Makefile	2026-12-16 16:03:55.413157788 +0700
+@@ -4,6 +4,7 @@
+ subdir-ccflags-$(CONFIG_USB_GADGET_DEBUG)	:= -DDEBUG
+ subdir-ccflags-$(CONFIG_USB_GADGET_VERBOSE)	+= -DVERBOSE_DEBUG
+ ccflags-y				+= -I$(srctree)/drivers/usb/gadget/udc -I$(srctree)/drivers/usb/gadget/function
++ccflags-y				+= -I$(srctree)/drivers/usb/gadget
+ 
+ obj-$(CONFIG_USB_LIBCOMPOSITE)	+= libcomposite.o
+ libcomposite-y			:= usbstring.o config.o epautoconf.o
+--- a/drivers/video/msm/msm_dba/Makefile	2026-12-16 16:03:55.357781997 +0700
++++ b/drivers/video/msm/msm_dba/Makefile	2026-12-16 16:03:55.413244991 +0700
+@@ -1,3 +1,5 @@
++ccflags-y += -I$(srctree)/drivers/video/msm/msm_dba
++
+ obj-$(CONFIG_MSM_DBA) += msm_dba.o msm_dba_init.o msm_dba_helpers.o msm_dba_debug.o
+ obj-$(CONFIG_MSM_DBA_ADV7533) += adv7533.o
+ clean:

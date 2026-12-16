@@ -10,3 +10,5 @@ Patches that are applied to the kernel tree before building (the workflow runs
 
 Nothing else is patched. The rest of the Android 17 gap is handled by
 `android17.fragment` (Kconfig) and by the userspace patches in `patches/`.
+
+| `0003-gadget-dba-export-own-include-dirs.patch` | `drivers/usb/gadget/android.c` includes `function/f_midi.c`, which asks for `"u_f.h"`; that header is one level up in `drivers/usb/gadget/`, but the gadget Makefile only exports `udc/` and `function/`, so USB MIDI (enabled by `CONFIG_SND_RAWMIDI` through `CONFIG_SND_USB_AUDIO`) cannot compile. In the same way `msm_dba.c` includes `<msm_dba_internal.h>` while its Makefile exports no include directory (`CONFIG_MSM_DBA=y` in `j2y18lte_defconfig`). Add the two missing `-I` flags; no code or configuration is changed. |

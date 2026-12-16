@@ -346,8 +346,14 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/handheld_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/handheld_core_hardware.xml
 
 # Power
+# The QTI AIDL power HAL (android.hardware.power-service-qti) lives in
+# vendor/qcom/opensource/power and needs //hardware/qcom-caf/msm8996/display
+# headers, a project this manifest does not carry (it is a sm8850-era HAL).
+# Use the AOSP reference AIDL service instead: it implements the same
+# android.hardware.power.IPower/default interface with a stub policy, which is
+# enough to boot and can be replaced by a device policy later.
 PRODUCT_PACKAGES += \
-    android.hardware.power-service-qti
+    android.hardware.power-service.example
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/powerhint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.xml

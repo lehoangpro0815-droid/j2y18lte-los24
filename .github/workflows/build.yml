@@ -247,18 +247,19 @@ jobs:
           # than that.  Everything below is outside systemimage's dependency
           # graph: the NDK/PDK snapshots and the QEMU kernels.
           #
-          # test/ and cts/ must stay even though neither is built: they define
-          # Soong module types (csuite_test) and defaults (cts_defaults,
-          # cts_error_prone_rules, mts-target-sdk-version-current) that
-          # frameworks/base, art and packages/modules/* reference, so deleting
-          # them makes soong_build fail on undefined modules.  test/ is 318 MiB,
-          # cts/ 2.7 GiB.
-          for d in prebuilts/vndk prebuilts/module_sdk \
-                   prebuilts/qemu-kernel prebuilts/abi-dumps; do
+          # test/, cts/ and prebuilts/vndk must stay even though systemimage
+          # never builds them: they define Soong module types and filegroups
+          # (csuite_test, cts_defaults, cts_error_prone_rules,
+          # mts-target-sdk-version-current, vndkcore.libraries.34.txt, ...) that
+          # frameworks/base, art, packages/modules/* and the VNDK APEX
+          # reference, so deleting them makes soong_build fail on undefined
+          # modules.  Only the snapshot/ABI/QEMU prebuilts below are safe.
+          for d in prebuilts/module_sdk prebuilts/qemu-kernel \
+                   prebuilts/abi-dumps; do
             [ -d "$d" ] && du -sh "$d" || true
           done
-          rm -rf prebuilts/vndk prebuilts/module_sdk \
-                 prebuilts/qemu-kernel prebuilts/abi-dumps prebuilts/fullsdk*
+          rm -rf prebuilts/module_sdk prebuilts/qemu-kernel \
+                 prebuilts/abi-dumps prebuilts/fullsdk*
           df -h / | tail -1
           free=$(df -k / | awk 'NR==2 {print $4}')
           if [ "$free" -lt 26000000 ]; then
@@ -287,6 +288,11 @@ jobs:
           . build/envsetup.sh
           lunch lineage_j2y18lte-cp2a-userdebug
           df -h / | tail -1
+          # Every failure so far has been in the Soong analysis, which takes a
+          # minute.  Run it on its own first so a bad module graph is reported
+          # without waiting for the build.
+          m nothing -j4 2>&1 | tee soong.log
+          df -h / | tail -1
           # No `| tail`: the job output has to show progress while a
           # cold armv7 build runs for hours.
           m "$TARGET" -j4 2>&1 | tee build.log
@@ -308,6 +314,7 @@ jobs:
           ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp build.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp soong.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
           cp sync.log "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
           for f in out/target/product/j2y18lte/system.img \
                    out/target/product/j2y18lte/boot.img \

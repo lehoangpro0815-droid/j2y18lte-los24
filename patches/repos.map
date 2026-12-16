@@ -1,10 +1,13 @@
 # One patch group per line: <path in the Android tree><TAB><directory here>
 # Delete a line to stop applying that group.
+art				art
 bionic				bionic
+bootable/recovery		bootable_recovery
 build/make			build_make
 build/soong			build_soong
 device/lineage/sepolicy		device_lineage_sepolicy
 external/erofs-utils		external_erofs-utils
+external/perfetto		external_perfetto
 frameworks/av			frameworks_av
 frameworks/base			frameworks_base
 frameworks/native		frameworks_native
@@ -12,6 +15,10 @@ frameworks/opt/telephony	frameworks_opt_telephony
 hardware/libhardware_legacy	hardware_libhardware_legacy
 hardware/lineage/interfaces	hardware_lineage_interfaces
 hardware/ril			hardware_ril
+packages/apps/FMRadio		packages_apps_FMRadio
+packages/apps/Messaging		packages_apps_Messaging
+packages/apps/SetupWizard	packages_apps_SetupWizard
+packages/apps/Updater		packages_apps_Updater
 packages/modules/Connectivity	packages_modules_Connectivity
 packages/modules/DnsResolver	packages_modules_DnsResolver
 packages/modules/NetworkStack	packages_modules_NetworkStack

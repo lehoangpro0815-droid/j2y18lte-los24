@@ -26,11 +26,8 @@ commit message and `Signed-off-by` line; `import-s2.sh` only copies files.
 | `system/core`, `vold`, `sepolicy`, `linkerconfig`, `libhwbinder`, `lmkd` | 17 | Old-kernel mount/`lmkd`/linker behaviour, no vendor partition |
 | `external/erofs-utils` | 1 | Static `fsck.erofs` for APEX verification |
 | `vendor/lineage` | 5 | Build glue for non-Treble devices |
-
-Not copied (device specific for the i9100): `art`, `external/perfetto`,
-`bootable/recovery`, `packages/apps/{FMRadio,Messaging,SetupWizard,Updater}`.
-`art`/`perfetto` are skipped because kernel 3.18 already provides
-`memfd_create` (added in 3.17).
+| `art`, `external/perfetto` | 2 | Make the `memfd_create()` version check conditional, so the same images also run on kernels without a backport; kernel 3.18 has the syscall, so this is a harmless no-op here |
+| `bootable/recovery`, `packages/apps/{FMRadio,Messaging,SetupWizard,Updater}` | 5 | The remaining i9100 patches (uncrypt arguments for TWRP, SIM display-name crash, 3-button navigation, low-RAM Updater, Si4709 FM vendor). Kept so this tree carries the **complete** `LOS-24.0` set from the S2 repository; they are not required to boot the system image |
 
 ## Usage
 
@@ -45,7 +42,7 @@ middle of `git am` on purpose, so the conflict can be fixed by hand.
 `repos.map` is the list of `<path in tree><TAB><directory here>`; delete a line
 to drop a whole group.
 
-**Expect pruning.**  This list is the S2 set minus its device-specific parts; on
-the first successful build some groups will turn out to be unnecessary for a
-3.18 kernel (the S2 kernel is 3.0).  Removing a line from `repos.map` and
-re-running `./setup.sh` is the way to test that.
+**Expect pruning.**  All 180 patches are imported; on the first successful
+build some groups will turn out to be unnecessary for a 3.18 kernel (the S2
+kernel is 3.0).  Removing a line from `repos.map` and re-running `./setup.sh`
+is the way to test that.

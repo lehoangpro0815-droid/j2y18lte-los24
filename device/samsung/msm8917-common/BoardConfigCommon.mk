@@ -192,6 +192,11 @@ TARGET_USES_NON_LEGACY_POWERHAL := true
 # Qualcomm
 BOARD_USES_QCOM_HARDWARE := true
 
+# Use the QSSI namespace layout: msm8937 maps to the msm8953 CAF trees
+# (hardware/qcom-caf/msm8953/{audio,display,media}) which are the ones this
+# manifest actually checks out.
+TARGET_ENFORCES_QSSI := true
+
 # RIL
 BOARD_PROVIDES_LIBRIL := true
 ENABLE_VENDOR_RIL_SERVICE := true

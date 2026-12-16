@@ -56,10 +56,9 @@ PRODUCT_PACKAGES += \
 
 # Bluetooth
 PRODUCT_PACKAGES += \
-    android.hardware.bluetooth@1.1.vendor \
+    android.hardware.bluetooth-service.samsung \
     android.hardware.bluetooth.audio@2.0-impl \
-    vendor.qti.hardware.bluetooth_audio@2.0.vendor \
-    com.qualcomm.qti.bluetooth_audio@1.0.vendor
+    vendor.qti.hardware.bluetooth_audio@2.0.vendor
 
 # Health
 PRODUCT_PACKAGES += \
@@ -144,20 +143,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/camera/sr556_chromatix.xml:$(TARGET_COPY_OUT_VENDOR)/etc/camera/sr556_chromatix.xml \
     $(LOCAL_PATH)/camera/Z08QL_s5k4hayx_module_info.xml:$(TARGET_COPY_OUT_VENDOR)/etc/camera/Z08QL_s5k4hayx_module_info.xml
 
-# Configstore
-PRODUCT_PACKAGES += \
-    android.hardware.configstore@1.1-service
-
 # Display - CAF
 PRODUCT_PACKAGES += \
-    copybit.msm8937 \
-    hwcomposer.msm8937 \
-    memtrack.msm8937 \
     gralloc.msm8937
 
 # Display libs
 PRODUCT_PACKAGES += \
-    liboverlay \
     libdisplayconfig \
     libqdMetaData \
     libqservice \
@@ -168,20 +159,18 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \
-    android.hardware.graphics.composer@2.1-impl \
     android.hardware.graphics.composer@2.1-service \
     android.hardware.graphics.mapper@2.0-impl
 
 # Memtrack
 PRODUCT_PACKAGES += \
-    android.hardware.memtrack@1.0-impl \
-    android.hardware.memtrack@1.0-service \
+    vendor.qti.hardware.memtrack-service \
     
 # DRM
 PRODUCT_PACKAGES += \
     android.hardware.drm@1.0-impl \
     android.hardware.drm@1.0-service \
-    android.hardware.drm@1.3-service.clearkey
+    android.hardware.drm-service.clearkey
 
 # FM
 PRODUCT_PACKAGES += \
@@ -214,7 +203,6 @@ PRODUCT_BOOT_JARS += samsung-frameworks
 
 # Vendor Mixed hals
 PRODUCT_PACKAGES += \
-    android.frameworks.displayservice@1.0.vendor \
     libgui_vendor \
     android.hardware.radio@1.0.vendor \
     android.hardware.radio.deprecated@1.0.vendor \
@@ -260,8 +248,7 @@ endif
 
 # Lights HAL
 PRODUCT_PACKAGES += \
-    android.hardware.light@2.0-impl \
-    android.hardware.light@2.0-service
+    android.hardware.light-service.samsung
 
 # Low power Whitelist
 PRODUCT_COPY_FILES += \
@@ -286,7 +273,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/media/media_profiles_vendor.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_vendor.xml
 
 TARGET_DEVICE_SUPPORTS_NFC ?= true
-ifneq ($(TARGET_DEVICE_SUPPORTS_NFC),true)
+ifeq ($(TARGET_DEVICE_SUPPORTS_NFC),true)
 # NFC
 PRODUCT_PACKAGES += \
     android.hardware.nfc@1.1-service \
@@ -297,8 +284,7 @@ PRODUCT_PACKAGES += \
     nqnfcee_access.xml \
     NfcNci \
     Tag \
-    vendor.nxp.nxpnfc@1.0 \
-    vendor.nxp.hardware.nfc@1.0-service
+    vendor.nxp.nxpnfc@1.0
     
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_SYSTEM)/etc/libnfc-nci.conf \
@@ -381,7 +367,6 @@ PRODUCT_PACKAGES += \
     init.mdm.sh \
     init.qcom.class_core.sh \
     init.qcom.coex.sh \
-    init.qcom.crashdata.sh \
     init.qcom.early_boot.sh \
     init.qcom.efs.sync.sh \
     init.qcom.post_boot.sh \
@@ -393,8 +378,6 @@ PRODUCT_PACKAGES += \
     init.qti.qseecomd.sh \
     qca6234-service.sh \
     init.carrier.rc \
-    init.msm.usb.configfs.rc \
-    init.qcom.factory.rc \
     init.qcom.rc \
     init.qcom.usb.rc \
     init.target.rc \
@@ -480,7 +463,7 @@ PRODUCT_PACKAGES += \
     wpa_supplicant.conf
 
 PRODUCT_PACKAGES += \
-    android.hardware.wifi@1.0-service \
+    android.hardware.wifi@1.0-service.legacy \
     WifiOverlay
 
 PRODUCT_COPY_FILES += \

@@ -13,6 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# While bringing up Android 17 on a legacy 3.18 device tree a few packages are
+# still HALs or prebuilts that only exist as vendor blobs merged on the phone.
+# Do not abort the build because a product package name has no local module.
+TARGET_DISABLE_EPPE := true
+
 # Inherit from those products. Most specific first.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 

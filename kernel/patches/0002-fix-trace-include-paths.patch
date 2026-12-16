@@ -1,0 +1,36 @@
+--- a/drivers/net/ethernet/msm/rndis_ipa_trace.h	2026-12-16 15:55:47.540225180 +0700
++++ b/drivers/net/ethernet/msm/rndis_ipa_trace.h	2026-12-16 15:55:47.658058992 +0700
+@@ -77,5 +77,8 @@
+ 
+ /* This part must be outside protection */
+ #undef TRACE_INCLUDE_PATH
+-#define TRACE_INCLUDE_PATH .
++/* define_trace.h lives in include/trace/, and the quoted include it
++ * builds is resolved relative to that directory.  "." therefore looked
++ * for ./rndis_ipa_trace.h in the kernel root. */
++#define TRACE_INCLUDE_PATH ../../drivers/net/ethernet/msm
+ #include <trace/define_trace.h>
+--- a/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h	2026-12-16 15:55:47.547059899 +0700
++++ b/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h	2026-12-16 15:55:47.659245027 +0700
+@@ -131,5 +131,8 @@
+ 
+ /* This part must be outside protection */
+ #undef TRACE_INCLUDE_PATH
+-#define TRACE_INCLUDE_PATH .
++/* define_trace.h lives in include/trace/, and the quoted include it
++ * builds is resolved relative to that directory.  "." therefore looked
++ * for ./ipa_trace.h in the kernel root. */
++#define TRACE_INCLUDE_PATH ../../drivers/platform/msm/ipa/ipa_v2
+ #include <trace/define_trace.h>
+--- a/drivers/platform/msm/ipa/ipa_v3/ipa_trace.h	2026-12-16 15:55:47.557531421 +0700
++++ b/drivers/platform/msm/ipa/ipa_v3/ipa_trace.h	2026-12-16 15:55:47.659355594 +0700
+@@ -131,5 +131,8 @@
+ 
+ /* This part must be outside protection */
+ #undef TRACE_INCLUDE_PATH
+-#define TRACE_INCLUDE_PATH .
++/* define_trace.h lives in include/trace/, and the quoted include it
++ * builds is resolved relative to that directory.  "." therefore looked
++ * for ./ipa_trace.h in the kernel root. */
++#define TRACE_INCLUDE_PATH ../../drivers/platform/msm/ipa/ipa_v3
+ #include <trace/define_trace.h>

@@ -243,14 +243,18 @@ jobs:
           set -euxo pipefail
           cd source
           df -h / | tail -1
-          # The sync leaves ~21 GiB free and an armv7 AOSP 17 out/ needs more
+          # The sync leaves ~20 GiB free and an armv7 AOSP 17 out/ needs more
           # than that.  Everything below is outside systemimage's dependency
-          # graph: CTS/VTS tests, the NDK/PDK snapshots and the QEMU kernels.
-          for d in cts test prebuilts/vndk prebuilts/module_sdk \
+          # graph: CTS, the NDK/PDK snapshots and the QEMU kernels.
+          #
+          # test/ must stay: it is only 318 MiB and defines Soong module types
+          # (csuite_test) that frameworks/base and art use, so deleting it makes
+          # the soong_build manifest step fail with 'unrecognized module type'.
+          for d in cts prebuilts/vndk prebuilts/module_sdk \
                    prebuilts/qemu-kernel prebuilts/abi-dumps; do
             [ -d "$d" ] && du -sh "$d" || true
           done
-          rm -rf cts test prebuilts/vndk prebuilts/module_sdk \
+          rm -rf cts prebuilts/vndk prebuilts/module_sdk \
                  prebuilts/qemu-kernel prebuilts/abi-dumps prebuilts/fullsdk*
           df -h / | tail -1
           free=$(df -k / | awk 'NR==2 {print $4}')

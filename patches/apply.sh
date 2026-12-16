@@ -2,24 +2,43 @@
 #
 # Apply patches/<group>/*.patch into <source>/<path> with `git am --3way`.
 #
-#   ./apply.sh [source-dir]
+#   ./apply.sh [source-dir] [path-list]
+#
+# With path-list, only the repositories whose tree path appears on a line of
+# that file are considered.  The build workflow calls it once per sync chunk,
+# while the objects for that chunk are still on disk (they are dropped after
+# the chunk to keep the runner inside its disk budget).
 #
 # A repository that fails is left in the middle of `git am` so the conflict can
 # be inspected: assemble with `git am --continue`, throw away with
 # `./revert.sh <source-dir>`.
 set -uo pipefail
 
+# `git am` creates a commit, so it needs a committer identity.  The author and
+# the message come from each patch file, so this only affects the committer.
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-LineageOS port}"
+export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-port@localhost}"
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-LineageOS port}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-port@localhost}"
+
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${1:-$HERE/../source}"
 MAP="$HERE/repos.map"
+ONLY="${2:-}"
 
 [ -d "$SRC/.repo" ] || { echo "not a repo checkout: $SRC" >&2; exit 1; }
 [ -f "$MAP" ] || { echo "missing $MAP" >&2; exit 1; }
+[ -z "$ONLY" ] || [ -f "$ONLY" ] || { echo "missing path list: $ONLY" >&2; exit 1; }
+
+in_only() {
+    [ -z "$ONLY" ] || grep -qxF -- "$1" "$ONLY"
+}
 
 ok=0; skipped=0; failed=0
 
 while IFS=$'\t' read -r path group; do
     case "$path" in ''|'#'*) continue ;; esac
+    in_only "$path" || continue
     dir="$HERE/$group"
     repo="$SRC/$path"
 
@@ -44,6 +63,7 @@ while IFS=$'\t' read -r path group; do
         ok=$((ok + 1))
     else
         printf '%-34s FAILED %s\n' "$path" "$(grep -m1 '^Patch failed at' "$log" || echo "see $log")"
+        tail -12 "$log" | sed 's/^/    /'
         failed=$((failed + 1))
     fi
 done < "$MAP"

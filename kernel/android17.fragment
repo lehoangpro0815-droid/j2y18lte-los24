@@ -53,3 +53,9 @@ CONFIG_MSM_VIDC_V4L2=n
 CONFIG_EXT4_FS=y
 CONFIG_FUSE_FS=y
 CONFIG_SDCARD_FS=y
+
+# The camera driver is disabled above, but leds-ktd2692.c dereferences the
+# camera_class symbol that the camera driver creates.  The phone only uses
+# that LED as a camera flash, so the LED driver goes away with the camera.
+# CONFIG_LEDS_KTD2692 is not set
+# CONFIG_LEDS_KTD2692_FOR_FRONT is not set

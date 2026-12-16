@@ -95,10 +95,13 @@ jobs:
           cp "$GITHUB_WORKSPACE/local_manifests/j2y18lte-24.0.xml" .repo/local_manifests/
 
       - name: repo sync in size-bounded chunks
+        env:
+          APPLY_PATCHES: ${{ inputs.apply_framework_patches }}
         run: |
           set -euxo pipefail
           cd source
           : > sync.log
+          : > patch-apply.log
           repo manifest -o /tmp/manifest.xml
           python3 - <<'PY' > /tmp/chunks.txt
           import xml.etree.ElementTree as ET
@@ -142,6 +145,13 @@ jobs:
               tail -120 sync.log
               exit 1
             fi
+            # Patch now, while this chunk's git objects are still on disk.
+            # apply.sh needs them for `git am --3way`; they are removed below.
+            if [ "$APPLY_PATCHES" = "true" ]; then
+              printf '%s\n' "${paths[@]}" > /tmp/chunk-paths
+              "$GITHUB_WORKSPACE/patches/apply.sh" "$PWD" /tmp/chunk-paths \
+                >> patch-apply.log 2>&1 || true
+            fi
             # The work trees are checked out now; the object stores are only
             # needed by repo, which never runs again in this job.  Dropping
             # them after every chunk keeps the peak near one source tree
@@ -152,6 +162,14 @@ jobs:
           done
           echo "=== sync complete"
           du -sh . .repo 2>/dev/null || true
+          if [ "$APPLY_PATCHES" = "true" ]; then
+            echo "=== framework patches"
+            cat patch-apply.log
+            if grep -q ' FAILED' patch-apply.log; then
+              echo "some patch groups failed (see patch-apply.log)"
+              exit 1
+            fi
+          fi
           for f in build/make/core/main.mk build/soong/Android.bp \
                    bionic/libc/Android.bp frameworks/base/Android.bp \
                    system/core/init/Android.bp; do
@@ -189,22 +207,13 @@ jobs:
           cp defconfig arch/arm/configs/j2y18lte_defconfig
           grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" .config
 
-      - name: Apply the framework patches
-        if: inputs.apply_framework_patches == 'true'
-        run: |
-          set -uo pipefail
-          cd "$GITHUB_WORKSPACE"
-          ./patches/apply.sh "$GITHUB_WORKSPACE/source" || true
-          echo "--- patch logs with failures:"
-          grep -l "Patch failed" patches/.apply-*.log 2>/dev/null || echo "none"
-
       - name: Configure ccache and lunch
         run: |
           set -euxo pipefail
           cd source
           export LC_ALL=C
           . build/envsetup.sh
-          lunch lineage_j2y18lte-userdebug
+          lunch lineage_j2y18lte-cp2a-userdebug
           echo "TARGET_PRODUCT=$TARGET_PRODUCT"
           echo "TARGET_ARCH=$TARGET_ARCH TARGET_2ND_ARCH=$TARGET_2ND_ARCH"
 

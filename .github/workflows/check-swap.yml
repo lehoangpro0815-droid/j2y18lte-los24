@@ -15,13 +15,15 @@ jobs:
         run: |
           set -x
           free -m
-          nproc
+          swapon --show
+          ls -l /swapfile 2>&1 || true
           df -h /
-          sudo fallocate -l 8G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192 status=none
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          sudo fallocate -l 8G /swapfile2 || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=8192 status=none
+          sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2
+          sudo swapon /swapfile2
           free -m
-          sudo swapoff /swapfile
-          sudo rm -f /swapfile
+          swapon --show
+          sudo swapoff /swapfile2
+          sudo rm -f /swapfile2
           echo SWAP_OK

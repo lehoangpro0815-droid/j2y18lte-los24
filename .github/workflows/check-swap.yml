@@ -1,0 +1,27 @@
+name: Check runner swap support
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Probe memory and swapon
+        run: |
+          set -x
+          free -m
+          nproc
+          df -h /
+          sudo fallocate -l 8G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192 status=none
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -m
+          sudo swapoff /swapfile
+          sudo rm -f /swapfile
+          echo SWAP_OK

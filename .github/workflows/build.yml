@@ -310,7 +310,30 @@ jobs:
           # Every failure so far has been in the Soong analysis, which takes a
           # minute.  Run it on its own first so a bad module graph is reported
           # without waiting for the build.
+          #
+          # AOSP 17 soong_build analysis needs more than the runner's 15.3 GB
+          # RAM: when it runs out, the hosted VM is shut down and the step dies
+          # with exit 143 (and even `if: always()` steps are skipped).  The
+          # runner ships with only 3 GB swap, so add a temporary 10 GB swapfile
+          # for the analysis, then remove it so the disk goes back to the build.
+          sudo fallocate -l 10G /swapfile2 \
+            || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=10240 status=none
+          sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2
+          sudo swapon /swapfile2
+          free -m
+          (
+            while true; do
+              sleep 15
+              echo "mem $(date -u +%T) avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)MB swapfree=$(awk '/SwapFree/{print int($2/1024)}' /proc/meminfo)MB"
+            done
+          ) &
+          MEMLOG=$!
           m nothing -j4 2>&1 | tee soong.log
+          kill "$MEMLOG" 2>/dev/null || true
+          sudo swapoff /swapfile2
+          sudo rm -f /swapfile2
+          free -m
           df -h / | tail -1
 
           # Analysis done: drop the source trees that no systemimage rule reads.

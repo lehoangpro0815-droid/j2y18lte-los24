@@ -255,7 +255,14 @@ jobs:
           # soong_build past 26 GiB and kills the 16 GiB runner.  The product
           # never builds them, so drop them here and let
           # SOONG_ALLOW_MISSING_DEPENDENCIES turn the few dangling references
-          # into warnings.
+          # into warnings.  The one exception is the tiny csuite Soong plugin
+          # (test/app_compat/csuite/tools/csuite_test): it registers the
+          # csuite_test module type used by remaining Android.bp files in
+          # frameworks/base and art/test.
+          if [ -d test/app_compat/csuite/tools/csuite_test ]; then
+            rm -rf /tmp/csuite_soong_plugin
+            cp -a test/app_compat/csuite/tools/csuite_test /tmp/csuite_soong_plugin
+          fi
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
                    prebuilts/abi-dumps cts test kernel/samsung; do
             [ -d "$d" ] && du -sh "$d" || true
@@ -270,6 +277,10 @@ jobs:
           rm -rf prebuilts/module_sdk prebuilts/qemu-kernel \
                  prebuilts/abi-dumps prebuilts/fullsdk* \
                  cts test kernel/samsung
+          if [ -d /tmp/csuite_soong_plugin ]; then
+            mkdir -p test/app_compat/csuite/tools
+            cp -a /tmp/csuite_soong_plugin test/app_compat/csuite/tools/csuite_test
+          fi
           if [ -f /tmp/vndk_abi_dump.bp ]; then
             mkdir -p prebuilts/abi-dumps/vndk
             cp /tmp/vndk_abi_dump.bp prebuilts/abi-dumps/vndk/Android.bp

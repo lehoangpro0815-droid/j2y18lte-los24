@@ -247,17 +247,17 @@ jobs:
           df -h / | tail -1
           # The sync leaves ~20 GiB free and an armv7 AOSP 17 out/ needs more
           # than that.  Everything below is outside systemimage's dependency
-          # graph: the NDK/PDK snapshots and the QEMU kernels.
+          # graph: the NDK/PDK snapshots, the QEMU kernels and the CTS/VTS
+          # suites.
           #
-          # test/, cts/ and prebuilts/vndk must stay even though systemimage
-          # never builds them: they define Soong module types and filegroups
-          # (csuite_test, cts_defaults, cts_error_prone_rules,
-          # mts-target-sdk-version-current, vndkcore.libraries.34.txt, ...) that
-          # frameworks/base, art, packages/modules/* and the VNDK APEX
-          # reference, so deleting them makes soong_build fail on undefined
-          # modules.  Only the snapshot/ABI/QEMU prebuilts below are safe.
+          # cts/ and test/ used to be kept for the analysis because they define
+          # module types and filegroups, but their module graph alone pushes
+          # soong_build past 26 GiB and kills the 16 GiB runner.  The product
+          # never builds them, so drop them here and let
+          # SOONG_ALLOW_MISSING_DEPENDENCIES turn the few dangling references
+          # into warnings.
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
-                   prebuilts/abi-dumps; do
+                   prebuilts/abi-dumps cts test kernel/samsung; do
             [ -d "$d" ] && du -sh "$d" || true
           done
           # test/vts-testcase/vndk references vndk_abi_dump_zip, which is a
@@ -268,7 +268,8 @@ jobs:
             cp prebuilts/abi-dumps/vndk/Android.bp /tmp/vndk_abi_dump.bp
           fi
           rm -rf prebuilts/module_sdk prebuilts/qemu-kernel \
-                 prebuilts/abi-dumps prebuilts/fullsdk*
+                 prebuilts/abi-dumps prebuilts/fullsdk* \
+                 cts test kernel/samsung
           if [ -f /tmp/vndk_abi_dump.bp ]; then
             mkdir -p prebuilts/abi-dumps/vndk
             cp /tmp/vndk_abi_dump.bp prebuilts/abi-dumps/vndk/Android.bp
@@ -322,6 +323,9 @@ jobs:
           sudo mkswap /swapfile2
           sudo swapon /swapfile2
           free -m
+          # cts/ and test/ are gone; the handful of core modules that refer to
+          # modules defined there would otherwise abort the analysis.
+          export SOONG_ALLOW_MISSING_DEPENDENCIES=true
           (
             while true; do
               sleep 15

@@ -264,7 +264,8 @@ jobs:
             cp -a test/app_compat/csuite/tools/csuite_test /tmp/csuite_soong_plugin
           fi
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
-                   prebuilts/abi-dumps cts test trusty kernel/samsung; do
+                   prebuilts/abi-dumps cts test trusty external/trusty \
+                   device/generic/trusty kernel/samsung; do
             [ -d "$d" ] && du -sh "$d" || true
           done
           # test/vts-testcase/vndk references vndk_abi_dump_zip, which is a
@@ -276,7 +277,7 @@ jobs:
           fi
           rm -rf prebuilts/module_sdk prebuilts/qemu-kernel \
                  prebuilts/abi-dumps prebuilts/fullsdk* \
-                 cts test trusty kernel/samsung
+                 cts test trusty external/trusty device/generic/trusty kernel/samsung
           if [ -d /tmp/csuite_soong_plugin ]; then
             mkdir -p test/app_compat/csuite/tools
             cp -a /tmp/csuite_soong_plugin test/app_compat/csuite/tools/csuite_test

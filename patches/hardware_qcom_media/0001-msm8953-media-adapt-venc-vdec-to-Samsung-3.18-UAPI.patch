@@ -1,4 +1,4 @@
-From dd5ea2a9840c6578ea2ed2abfda6e37d59e4bd23 Mon Sep 17 00:00:00 2001
+From 3236b6509deeadb860e3891573ff520f92925acb Mon Sep 17 00:00:00 2001
 From: LineageOS port <port@localhost>
 Date: Sat, 19 Dec 2026 19:51:32 +0700
 Subject: [PATCH] msm8953 media: adapt venc/vdec to Samsung 3.18 UAPI
@@ -14,8 +14,11 @@ build in that combination:
     duplicate copy unconditionally; all definitions are already provided
     by the installed kernel header.
   * Samsung 3.18 videodev2.h/v4l2-controls.h lack the CAF 4.9 aliases
-    V4L2_QCOM_CMD_FLUSH, V4L2_BUF_FLAG_DATA_CORRUPT and
-    V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN.  Add their compatible values.
+    V4L2_QCOM_CMD_FLUSH and V4L2_BUF_FLAG_DATA_CORRUPT.  Add their
+    compatible values.  V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN is handled by
+    dropping its explicit case: a case label with a value outside the
+    3.18 enum is rejected by -Wswitch, and the existing default already
+    returns OMX_ErrorUnsupportedIndex for it.
   * Samsung 3.18 msm_ion.h already uses pointer fields in
     ion_prefetch_regions/ion_prefetch_data (the 4.9 layout), not the
     old __u64 fields the non-4.9 branch casts to.  Assign the pointers
@@ -24,14 +27,14 @@ build in that combination:
 This keeps _TARGET_KERNEL_VERSION_49_ disabled so dma-buf cache sync
 remains enabled for the 3.18 kernel.
 ---
- mm-video-v4l2/vidc/vdec/inc/omx_vdec.h        | 21 +++++++++++++++++--
- mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp | 10 +++++----
- .../vidc/venc/inc/omx_video_common.h          | 11 ++++++++--
- .../venc/src/video_encoder_device_v4l2.cpp    |  8 +++++--
- 4 files changed, 40 insertions(+), 10 deletions(-)
+ mm-video-v4l2/vidc/vdec/inc/omx_vdec.h         | 18 ++++++++++++++++--
+ mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp  | 14 ++++++++------
+ mm-video-v4l2/vidc/venc/inc/omx_video_common.h | 11 +++++++++--
+ .../venc/src/video_encoder_device_v4l2.cpp     |  8 ++++++--
+ 4 files changed, 39 insertions(+), 12 deletions(-)
 
 diff --git a/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h b/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
-index 3247bbb..d4b09b8 100644
+index 3247bbb..0f67d10 100644
 --- a/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
 +++ b/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
 @@ -55,9 +55,13 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
@@ -50,7 +53,7 @@ index 3247bbb..d4b09b8 100644
  #include <ion/ion.h>
  #ifndef _TARGET_KERNEL_VERSION_49_
  #include <linux/dma-buf.h>
-@@ -85,6 +89,19 @@ extern "C" {
+@@ -85,6 +89,16 @@ extern "C" {
  #include <utils/Log.h>
  }
  #include <linux/videodev2.h>
@@ -64,16 +67,25 @@ index 3247bbb..d4b09b8 100644
 +#ifndef V4L2_BUF_FLAG_DATA_CORRUPT
 +#define V4L2_BUF_FLAG_DATA_CORRUPT V4L2_QCOM_BUF_DATA_CORRUPT
 +#endif
-+#ifndef V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN
-+#define V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN 17
-+#endif
  #include <poll.h>
  #include "hevc_utils.h"
  #define TIMEOUT 5000
 diff --git a/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp b/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
-index 2bda701..64f81d4 100644
+index 2bda701..c9310a0 100644
 --- a/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
 +++ b/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
+@@ -4119,9 +4119,9 @@ OMX_ERRORTYPE  omx_vdec::get_parameter(OMX_IN OMX_HANDLETYPE     hComp,
+                     case V4L2_MPEG_VIDEO_H264_LEVEL_5_2:
+                         pParam->eLevel = OMX_VIDEO_AVCLevel52;
+                         break;
+-                    case V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN:
+-                        return OMX_ErrorUnsupportedIndex;
+                     default:
++                        /* Samsung 3.18 has no LEVEL_UNKNOWN enumerator;
++                         * an unknown level from the driver lands here. */
+                         eRet = OMX_ErrorUnsupportedIndex;
+                         break;
+                 }
 @@ -13760,14 +13760,15 @@ void omx_vdec::prefetchNewBuffers(bool reconfig) {
  #ifdef _TARGET_KERNEL_VERSION_49_
      regions[0].sizes = &prefetch_size;

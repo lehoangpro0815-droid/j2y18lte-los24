@@ -263,6 +263,13 @@ jobs:
             rm -rf /tmp/csuite_soong_plugin
             cp -a test/app_compat/csuite/tools/csuite_test /tmp/csuite_soong_plugin
           fi
+          # system/libvintf's host assemble_vintf links this tiny static
+          # library from test/vts-testcase/hal; it is a build tool input of
+          # systemimage even though it lives under test/.
+          if [ -d test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common ]; then
+            rm -rf /tmp/vts_vintf_test_common
+            cp -a test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common /tmp/vts_vintf_test_common
+          fi
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
                    prebuilts/abi-dumps cts test trusty external/trusty \
                    device/generic device/google device/sample \
@@ -284,6 +291,10 @@ jobs:
           if [ -d /tmp/csuite_soong_plugin ]; then
             mkdir -p test/app_compat/csuite/tools
             cp -a /tmp/csuite_soong_plugin test/app_compat/csuite/tools/csuite_test
+          fi
+          if [ -d /tmp/vts_vintf_test_common ]; then
+            mkdir -p test/vts-testcase/hal/treble/vintf
+            cp -a /tmp/vts_vintf_test_common test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common
           fi
           if [ -f /tmp/vndk_abi_dump.bp ]; then
             mkdir -p prebuilts/abi-dumps/vndk
@@ -392,6 +403,10 @@ jobs:
           fi
           free -m
           df -h / | tail -1
+          echo "=== missing dependency placeholders in the generated graph"
+          grep -ho "module [^']* missing dependencies: [^']*" \
+            out/soong/build.*.ninja out/combined-*.ninja 2>/dev/null \
+            | sort -u | head -100 || true
 
           # Analysis done: drop the source trees that no systemimage rule reads.
           # They had to exist for soong_build (they own module types and

@@ -229,7 +229,24 @@ jobs:
       - name: Prepare the stock 3.18 kernel (patches + Android 17 fragment)
         run: |
           set -euxo pipefail
-          cd source/kernel/samsung/msm8917
+          cd source
+          # The generator that installs the kernel UAPI headers for the legacy
+          # HALs (vendor/lineage/build/soong:generated_kernel_includes) normally
+          # drives the kernel Makefile with KERNEL_MAKE_FLAGS, which carry the
+          # clang/lld host flags of the Android 17 kernel toolchain.  A 3.18
+          # kernel only needs simple host tools for `headers_install`, so call
+          # make and host gcc directly; this also keeps the host flags of
+          # BoardConfigKernel.mk from breaking scripts/basic/fixdep's link.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('vendor/lineage/build/soong/Android.bp')
+          s = p.read_text()
+          old = '$(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install; '
+          new = 'env PATH=/usr/bin:/bin /usr/bin/make -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) HOSTCC=/usr/bin/gcc headers_install; '
+          assert old in s, 'generated_kernel_includes command not found'
+          p.write_text(s.replace(old, new, 1))
+          PY
+          cd kernel/samsung/msm8917
           git apply -v "$GITHUB_WORKSPACE"/kernel/patches/*.patch
           ./scripts/kconfig/merge_config.sh -m \
             arch/arm/configs/j2y18lte_defconfig "$GITHUB_WORKSPACE/kernel/android17.fragment"
@@ -281,7 +298,7 @@ jobs:
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
                    prebuilts/abi-dumps cts test trusty external/trusty \
                    device/generic device/google device/sample \
-                   kernel/prebuilts kernel/tests kernel/samsung; do
+                   kernel/prebuilts kernel/tests; do
             [ -d "$d" ] && du -sh "$d" || true
           done
           # test/vts-testcase/vndk references vndk_abi_dump_zip, which is a
@@ -295,7 +312,7 @@ jobs:
                  prebuilts/abi-dumps prebuilts/fullsdk* \
                  cts test trusty external/trusty \
                  device/generic device/google device/sample \
-                 kernel/prebuilts kernel/tests kernel/samsung
+                 kernel/prebuilts kernel/tests
           if [ -d /tmp/csuite_soong_plugin ]; then
             mkdir -p test/app_compat/csuite/tools
             cp -a /tmp/csuite_soong_plugin test/app_compat/csuite/tools/csuite_test
@@ -437,8 +454,7 @@ jobs:
                > /tmp/target-inputs.txt 2>/tmp/target-inputs.err; then
             echo "systemimage inputs: $(wc -l < /tmp/target-inputs.txt) files"
             PRUNE_LIST="cts test prebuilts/vndk kernel/prebuilts kernel/tests
-                        kernel/samsung trusty device/google device/generic
-                        device/sample"
+                        trusty device/google device/generic device/sample"
           else
             # Older ninja has no `-t inputs`; only remove trees that are
             # certainly not inputs of a system image.
@@ -489,6 +505,11 @@ jobs:
           print('needed placeholders:', len(found))
           PY
           fi
+          # kernel/samsung is deliberately kept: the generated_kernel_includes
+          # rule runs `make headers_install` on it during the build, and the
+          # legacy media HALs need the media/msm_media_info.h and
+          # media/msm_vidc.h headers it installs.
+          echo "keeping kernel/samsung (headers_install source)"
           for d in $PRUNE_LIST; do
             [ -e "$d" ] || continue
             if [ -s /tmp/target-inputs.txt ] && grep -q "^$d/" /tmp/target-inputs.txt; then

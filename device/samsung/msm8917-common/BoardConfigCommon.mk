@@ -62,9 +62,12 @@ BOARD_KERNEL_SEPARATED_DT := true
 endif
 TARGET_KERNEL_ARCH := arm
 TARGET_KERNEL_SOURCE := kernel/samsung/msm8917
-# The kernel source is pruned before lunch to save disk/RAM; with the prebuilt
-# zImage the tree is absent, so kernel.mk cannot read the version from its
-# Makefile.  State it explicitly for BOARD_USES_QCOM_HARDWARE.
+# The kernel image itself is prebuilt (TARGET_PREBUILT_KERNEL below), but the
+# source tree must stay in the build: vendor/lineage's generated_kernel_includes
+# rule runs `make headers_install` on it to provide the legacy HALs with the
+# kernel UAPI headers (media/msm_media_info.h, media/msm_vidc.h, ...), so the
+# workflow no longer prunes kernel/samsung.  TARGET_KERNEL_VERSION is stated
+# explicitly for BOARD_USES_QCOM_HARDWARE.
 TARGET_KERNEL_VERSION := 3.18
 TARGET_KERNEL_CLANG_COMPILE := false
 # The kernel is built by .github/workflows/kernel.yml (stock 3.18.120 from

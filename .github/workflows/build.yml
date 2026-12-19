@@ -270,6 +270,14 @@ jobs:
             rm -rf /tmp/vts_vintf_test_common
             cp -a test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common /tmp/vts_vintf_test_common
           fi
+          # frameworks/base/tools/protologtool is a host tool used while
+          # building systemimage, and its protologtool-lib links the host
+          # jsonlib Java library defined in cts/libs/json.  Keep just that
+          # directory across the cts prune.
+          if [ -d cts/libs/json ]; then
+            rm -rf /tmp/cts_libs_json
+            cp -a cts/libs/json /tmp/cts_libs_json
+          fi
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
                    prebuilts/abi-dumps cts test trusty external/trusty \
                    device/generic device/google device/sample \
@@ -295,6 +303,10 @@ jobs:
           if [ -d /tmp/vts_vintf_test_common ]; then
             mkdir -p test/vts-testcase/hal/treble/vintf
             cp -a /tmp/vts_vintf_test_common test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common
+          fi
+          if [ -d /tmp/cts_libs_json ]; then
+            mkdir -p cts/libs
+            cp -a /tmp/cts_libs_json cts/libs/json
           fi
           if [ -f /tmp/vndk_abi_dump.bp ]; then
             mkdir -p prebuilts/abi-dumps/vndk
@@ -432,6 +444,50 @@ jobs:
             # certainly not inputs of a system image.
             cat /tmp/target-inputs.err
             PRUNE_LIST="trusty device/google device/generic device/sample"
+          fi
+          # Every module that SOONG_ALLOW_MISSING_DEPENDENCIES turned into an
+          # `echo ... && false` placeholder is listed here, but the full list
+          # is mostly CTS/VTS tests that systemimage never touches.  Intersect
+          # the placeholder rules with ninja's own input list so the handful
+          # that will actually stop the build are visible now instead of one
+          # 2-hour run per module.
+          if [ -s /tmp/target-inputs.txt ]; then
+            echo "=== placeholder modules reachable from $TARGET"
+          python3 - <<'PY'
+          import glob, re
+          wanted = {l.rstrip('\n') for l in open('/tmp/target-inputs.txt') if l.strip()}
+          found = {}
+          def finish(outs, cmd, in_rule):
+              if in_rule and 'missing dependencies:' in cmd:
+                  reach = [o for o in outs if o in wanted]
+                  if reach:
+                      m = re.search(r"module [^']* missing dependencies: [^']*", cmd)
+                      label = m.group(0) if m else cmd.strip()[:200]
+                      for o in reach:
+                          found[o] = label
+          for path in sorted(glob.glob('out/soong/build.*.ninja')) + sorted(glob.glob('out/combined-*.ninja')):
+              outs, cmd, in_rule = [], '', False
+              with open(path, errors='replace') as f:
+                  for line in f:
+                      if line.startswith('build '):
+                          finish(outs, cmd, in_rule)
+                          in_rule = True
+                          head = line[6:].split(': ', 1)[0]
+                          outs = [o.replace('$ ', ' ').replace('$$', '$') for o in head.split()]
+                          cmd = ''
+                      elif in_rule and line[:1] in (' ', '\t'):
+                          if 'command =' in line or 'missing dependencies:' in line:
+                              cmd += line
+                      elif line.strip() == '':
+                          continue
+                      else:
+                          finish(outs, cmd, in_rule)
+                          outs, cmd, in_rule = [], '', False
+                  finish(outs, cmd, in_rule)
+          for o, label in sorted(found.items()):
+              print('NEEDED PLACEHOLDER:', label, '->', o)
+          print('needed placeholders:', len(found))
+          PY
           fi
           for d in $PRUNE_LIST; do
             [ -e "$d" ] || continue

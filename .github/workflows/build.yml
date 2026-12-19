@@ -265,7 +265,8 @@ jobs:
           fi
           for d in prebuilts/module_sdk prebuilts/qemu-kernel \
                    prebuilts/abi-dumps cts test trusty external/trusty \
-                   device/generic/trusty kernel/samsung; do
+                   device/generic device/google device/sample \
+                   kernel/prebuilts kernel/tests kernel/samsung; do
             [ -d "$d" ] && du -sh "$d" || true
           done
           # test/vts-testcase/vndk references vndk_abi_dump_zip, which is a
@@ -277,7 +278,9 @@ jobs:
           fi
           rm -rf prebuilts/module_sdk prebuilts/qemu-kernel \
                  prebuilts/abi-dumps prebuilts/fullsdk* \
-                 cts test trusty external/trusty device/generic/trusty kernel/samsung
+                 cts test trusty external/trusty \
+                 device/generic device/google device/sample \
+                 kernel/prebuilts kernel/tests kernel/samsung
           if [ -d /tmp/csuite_soong_plugin ]; then
             mkdir -p test/app_compat/csuite/tools
             cp -a /tmp/csuite_soong_plugin test/app_compat/csuite/tools/csuite_test
@@ -327,14 +330,47 @@ jobs:
           # AOSP 17 soong_build analysis needs more than the runner's 15.3 GB
           # RAM: when it runs out, the hosted VM is shut down and the step dies
           # with exit 143 (and even `if: always()` steps are skipped).  The
-          # runner ships with only 3 GB swap, so add a temporary 10 GB swapfile
-          # for the analysis, then remove it so the disk goes back to the build.
-          sudo fallocate -l 10G /swapfile2 \
-            || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=10240 status=none
+          # runner ships with only 3 GB swap, so add temporary zram and a
+          # temporary swapfile for the analysis, then remove both so the disk
+          # and RAM go back to the build.
+          ZRAM_ON=0
+          if sudo modprobe zram num_devices=1 2>/dev/null || [ -b /dev/zram0 ]; then
+            if [ -b /dev/zram0 ]; then
+              sudo sh -c 'echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || true'
+              if sudo sh -c 'echo 16G > /sys/block/zram0/disksize'; then
+                sudo mkswap /dev/zram0
+                if sudo swapon -p 100 /dev/zram0; then
+                  ZRAM_ON=1
+                  echo "zram swap enabled (16G)"
+                fi
+              fi
+            fi
+          fi
+          if [ "$ZRAM_ON" = 1 ]; then SWAP_GB=16; else SWAP_GB=20; fi
+          echo "swapfile ${SWAP_GB}G (zram=$ZRAM_ON)"
+          sudo fallocate -l "${SWAP_GB}G" /swapfile2 \
+            || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=$((SWAP_GB * 1024)) status=none
           sudo chmod 600 /swapfile2
           sudo mkswap /swapfile2
           sudo swapon /swapfile2
           free -m
+          swapon --show
+
+          # soong_build is launched with `env -i`, so GOGC/GOMEMLIMIT from the
+          # shell never reach it.  Build it with an aggressive GC target so its
+          # heap does not grow to 25+ GiB before collecting.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('build/soong/cmd/soong_build/main.go')
+          s = p.read_text()
+          if 'debug.SetGCPercent' not in s:
+              assert '\t"runtime"\n' in s
+              s = s.replace('\t"runtime"\n', '\t"runtime"\n\t"runtime/debug"\n', 1)
+              assert 'func main() {\n\tflag.Parse()\n' in s
+              s = s.replace('func main() {\n\tflag.Parse()\n',
+                            'func main() {\n\tdebug.SetGCPercent(20)\n\tflag.Parse()\n', 1)
+              p.write_text(s)
+          PY
           # cts/ and test/ are gone; the handful of core modules that refer to
           # modules defined there would otherwise abort the analysis.
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
@@ -347,8 +383,13 @@ jobs:
           MEMLOG=$!
           m nothing -j4 2>&1 | tee soong.log
           kill "$MEMLOG" 2>/dev/null || true
-          sudo swapoff /swapfile2
+          sudo swapoff /swapfile2 || true
           sudo rm -f /swapfile2
+          if [ -b /dev/zram0 ]; then
+            sudo swapoff /dev/zram0 || true
+            sudo sh -c 'echo 0 > /sys/block/zram0/disksize' || true
+            sudo modprobe -r zram || true
+          fi
           free -m
           df -h / | tail -1
 

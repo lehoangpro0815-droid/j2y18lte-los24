@@ -1,0 +1,34 @@
+From 7b095dd5431e95a7931f26f87f21565906765df5 Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Sat, 19 Dec 2026 13:10:54 +0700
+Subject: [PATCH] linker: quote the soong-config shim and SDK override macros
+
+The soong_config values are pasted into cflags as plain text, so
+-DLD_SHIM_LIBS=/system/vendor/lib/libsec-ril.so|libshims_ril.so...
+expanded to a bare token sequence and linker_main.cpp failed to compile
+(expected expression, undeclared identifier).  Wrap the value in escaped
+double quotes so the macro is a string literal; proptools shell-escapes
+the resulting flag because it contains "|", so the quotes survive.
+---
+ linker/Android.bp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/linker/Android.bp b/linker/Android.bp
+--- a/linker/Android.bp
++++ b/linker/Android.bp
+@@ -110,10 +110,10 @@ cc_defaults {
+         default: [],
+     })
+         + select(soong_config_variable("bionic", "ld_shim_libs"), {
+-           any @ flag_val: ["-DLD_SHIM_LIBS=" + flag_val],
++           any @ flag_val: ["-DLD_SHIM_LIBS=\"" + flag_val + "\""],
+            default: []})
+         + select(soong_config_variable("bionic", "sdk_version_overrides"), {
+-        any @ flag_val: ["-DSDK_VERSION_OVERRIDES=" + flag_val],
++        any @ flag_val: ["-DSDK_VERSION_OVERRIDES=\"" + flag_val + "\""],
+         default: []}),
+     asflags: linker_common_flags,
+ 
+-- 
+2.53.0
+

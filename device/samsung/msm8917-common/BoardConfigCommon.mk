@@ -62,6 +62,10 @@ BOARD_KERNEL_SEPARATED_DT := true
 endif
 TARGET_KERNEL_ARCH := arm
 TARGET_KERNEL_SOURCE := kernel/samsung/msm8917
+# The kernel source is pruned before lunch to save disk/RAM; with the prebuilt
+# zImage the tree is absent, so kernel.mk cannot read the version from its
+# Makefile.  State it explicitly for BOARD_USES_QCOM_HARDWARE.
+TARGET_KERNEL_VERSION := 3.18
 TARGET_KERNEL_CLANG_COMPILE := false
 # The kernel is built by .github/workflows/kernel.yml (stock 3.18.120 from
 # youheng7185/android_kernel_samsung_msm8917_camera lineage-19.1 + the S2

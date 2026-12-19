@@ -23,6 +23,7 @@ commit message and `Signed-off-by` line; `import-s2.sh` only copies files.
 | `packages/modules/NetworkStack`, `Connectivity`, `Wifi`, `system/netd`, `DnsResolver` | 44 | Traffic accounting / tethering / DNS on a kernel without Android's eBPF backports |
 | `frameworks/base`, `av`, `native`, `opt/telephony` | 67 | Old-vendor compatibility (SDK overrides, legacy HALs, codec list) |
 | `hardware/ril`, `hardware/libhardware_legacy`, `hardware/lineage/interfaces` | 15 | Legacy RIL for the 7.1.1 Samsung radio blobs, legacy Wi-Fi HAL |
+| `hardware/qcom-caf/msm8953/media` | 1 (local) | Not from rINanDO: keep the LineageOS 24.0 venc/vdec HAL compiling against the Samsung 3.18 UAPI (ION guard/pointer layout, missing CAF 4.9 V4L2 aliases) |
 | `system/core`, `vold`, `sepolicy`, `linkerconfig`, `libhwbinder`, `lmkd` | 17 | Old-kernel mount/`lmkd`/linker behaviour, no vendor partition |
 | `external/erofs-utils` | 1 | Static `fsck.erofs` for APEX verification |
 | `vendor/lineage` | 5 | Build glue for non-Treble devices |

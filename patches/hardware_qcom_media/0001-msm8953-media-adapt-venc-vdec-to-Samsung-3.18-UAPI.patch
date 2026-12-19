@@ -1,0 +1,164 @@
+From dd5ea2a9840c6578ea2ed2abfda6e37d59e4bd23 Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Sat, 19 Dec 2026 19:51:32 +0700
+Subject: [PATCH] msm8953 media: adapt venc/vdec to Samsung 3.18 UAPI
+
+The msm8953 media HAL is built against LineageOS 4.9 kernel headers, but
+this device keeps Samsung 3.18.120.  Three differences break the venc/vdec
+build in that combination:
+
+  * scripts/headers_install.sh strips the _UAPI prefix from the kernel
+    ION header guard, so libion's kernel-headers/linux/ion.h (guarded
+    by _UAPI_LINUX_ION_H) is included a second time after
+    <linux/msm_ion.h> and redefines the ION types.  Suppress libion's
+    duplicate copy unconditionally; all definitions are already provided
+    by the installed kernel header.
+  * Samsung 3.18 videodev2.h/v4l2-controls.h lack the CAF 4.9 aliases
+    V4L2_QCOM_CMD_FLUSH, V4L2_BUF_FLAG_DATA_CORRUPT and
+    V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN.  Add their compatible values.
+  * Samsung 3.18 msm_ion.h already uses pointer fields in
+    ion_prefetch_regions/ion_prefetch_data (the 4.9 layout), not the
+    old __u64 fields the non-4.9 branch casts to.  Assign the pointers
+    directly.
+
+This keeps _TARGET_KERNEL_VERSION_49_ disabled so dma-buf cache sync
+remains enabled for the 3.18 kernel.
+---
+ mm-video-v4l2/vidc/vdec/inc/omx_vdec.h        | 21 +++++++++++++++++--
+ mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp | 10 +++++----
+ .../vidc/venc/inc/omx_video_common.h          | 11 ++++++++--
+ .../venc/src/video_encoder_device_v4l2.cpp    |  8 +++++--
+ 4 files changed, 40 insertions(+), 10 deletions(-)
+
+diff --git a/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h b/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
+index 3247bbb..d4b09b8 100644
+--- a/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
++++ b/mm-video-v4l2/vidc/vdec/inc/omx_vdec.h
+@@ -55,9 +55,13 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <unordered_map>
+ 
+ #include <linux/msm_ion.h>
+-#ifdef _TARGET_KERNEL_VERSION_49_
++/*
++ * The Samsung 3.18 headers_install strips the _UAPI prefix from the ION
++ * header guard, while libion still ships the same core ION definitions
++ * guarded by _UAPI_LINUX_ION_H.  The kernel header above already supplied
++ * them, so suppress libion's duplicate copy on this kernel as well.
++ */
+ #define _UAPI_LINUX_ION_H
+-#endif
+ #include <ion/ion.h>
+ #ifndef _TARGET_KERNEL_VERSION_49_
+ #include <linux/dma-buf.h>
+@@ -85,6 +89,19 @@ extern "C" {
+ #include <utils/Log.h>
+ }
+ #include <linux/videodev2.h>
++/*
++ * These CAF 4.9 video UAPI names are missing from the Samsung 3.18
++ * videodev2.h/v4l2-controls.h; the HAL uses them unconditionally.
++ */
++#ifndef V4L2_QCOM_CMD_FLUSH
++#define V4L2_QCOM_CMD_FLUSH 4
++#endif
++#ifndef V4L2_BUF_FLAG_DATA_CORRUPT
++#define V4L2_BUF_FLAG_DATA_CORRUPT V4L2_QCOM_BUF_DATA_CORRUPT
++#endif
++#ifndef V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN
++#define V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN 17
++#endif
+ #include <poll.h>
+ #include "hevc_utils.h"
+ #define TIMEOUT 5000
+diff --git a/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp b/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
+index 2bda701..64f81d4 100644
+--- a/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
++++ b/mm-video-v4l2/vidc/vdec/src/omx_vdec_v4l2.cpp
+@@ -13760,14 +13760,15 @@ void omx_vdec::prefetchNewBuffers(bool reconfig) {
+ #ifdef _TARGET_KERNEL_VERSION_49_
+     regions[0].sizes = &prefetch_size;
+ #else
+-    regions[0].sizes = (__u64)&prefetch_size;
++    /* Samsung 3.18 msm_ion.h has the same pointer layout as 4.9. */
++    regions[0].sizes = &prefetch_size;
+ #endif
+     regions[0].vmid = ION_FLAG_CP_PIXEL;
+     prefetch_data->nr_regions = 1;
+ #ifdef _TARGET_KERNEL_VERSION_49_
+     prefetch_data->regions = regions;
+ #else
+-    prefetch_data->regions = (__u64)regions;
++    prefetch_data->regions = regions;
+ #endif
+     prefetch_data->heap_id = ION_HEAP(ION_SECURE_HEAP_ID);
+ 
+@@ -13810,7 +13811,8 @@ void omx_vdec::drainPrefetchedBuffers() {
+ #ifdef _TARGET_KERNEL_VERSION_49_
+     regions[0].sizes = &(m_pf_info.pf_size);
+ #else
+-    regions[0].sizes = (__u64)&(m_pf_info.pf_size);
++    /* Samsung 3.18 msm_ion.h has the same pointer layout as 4.9. */
++    regions[0].sizes = &(m_pf_info.pf_size);
+ #endif
+     regions[0].vmid = ION_FLAG_CP_PIXEL;
+ 
+@@ -13818,7 +13820,7 @@ void omx_vdec::drainPrefetchedBuffers() {
+ #ifdef _TARGET_KERNEL_VERSION_49_
+     prefetch_data->regions = regions;
+ #else
+-    prefetch_data->regions = (__u64)regions;
++    prefetch_data->regions = regions;
+ #endif
+     prefetch_data->heap_id = ION_HEAP(ION_SECURE_HEAP_ID);
+ 
+diff --git a/mm-video-v4l2/vidc/venc/inc/omx_video_common.h b/mm-video-v4l2/vidc/venc/inc/omx_video_common.h
+index bd65d9f..c57b45c 100644
+--- a/mm-video-v4l2/vidc/venc/inc/omx_video_common.h
++++ b/mm-video-v4l2/vidc/venc/inc/omx_video_common.h
+@@ -36,14 +36,21 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <stdio.h>
+ #ifdef USE_ION
+ #include <linux/msm_ion.h>
+-#ifdef _TARGET_KERNEL_VERSION_49_
++/*
++ * The Samsung 3.18 headers_install strips the _UAPI prefix from the ION
++ * header guard, while libion still ships the same core ION definitions
++ * guarded by _UAPI_LINUX_ION_H.  The kernel header above already supplied
++ * them, so suppress libion's duplicate copy on this kernel as well.
++ */
+ #define _UAPI_LINUX_ION_H
+-#endif
+ #include <ion/ion.h>
+ #ifndef _TARGET_KERNEL_VERSION_49_
+ #include <linux/dma-buf.h>
+ #endif
+ #endif
++#ifndef V4L2_QCOM_CMD_FLUSH
++#define V4L2_QCOM_CMD_FLUSH 4
++#endif
+ 
+ #ifdef _ANDROID_
+ #include <cutils/properties.h>
+diff --git a/mm-video-v4l2/vidc/venc/src/video_encoder_device_v4l2.cpp b/mm-video-v4l2/vidc/venc/src/video_encoder_device_v4l2.cpp
+index cad8e17..8adeb59 100644
+--- a/mm-video-v4l2/vidc/venc/src/video_encoder_device_v4l2.cpp
++++ b/mm-video-v4l2/vidc/venc/src/video_encoder_device_v4l2.cpp
+@@ -34,9 +34,13 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <fcntl.h>
+ #ifdef USE_ION
+ #include <linux/msm_ion.h>
+-#ifdef _TARGET_KERNEL_VERSION_49_
++/*
++ * The Samsung 3.18 headers_install strips the _UAPI prefix from the ION
++ * header guard, while libion still ships the same core ION definitions
++ * guarded by _UAPI_LINUX_ION_H.  The kernel header above already supplied
++ * them, so suppress libion's duplicate copy on this kernel as well.
++ */
+ #define _UAPI_LINUX_ION_H
+-#endif
+ #include <ion/ion.h>
+ #ifndef _TARGET_KERNEL_VERSION_49_
+ #include <linux/dma-buf.h>
+-- 
+2.53.0
+

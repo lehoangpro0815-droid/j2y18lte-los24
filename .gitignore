@@ -11,3 +11,5 @@ patches/.apply-*.log
 # editor / OS noise
 .DS_Store
 *.swp
+
+__pycache__/

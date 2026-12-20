@@ -248,12 +248,22 @@ jobs:
           PY
           cd kernel/samsung/msm8917
           git apply -v "$GITHUB_WORKSPACE"/kernel/patches/*.patch
-          ./scripts/kconfig/merge_config.sh -m \
+          # Merge the fragment in a throwaway output directory.  Running
+          # olddefconfig in the source tree writes .config and include/config,
+          # and the later out-of-tree kernel build (O=out/.../KERNEL_OBJ)
+          # refuses to start when the source tree contains either.
+          KCONF_OUT=$(mktemp -d)
+          ./scripts/kconfig/merge_config.sh -m -O "$KCONF_OUT" \
             arch/arm/configs/j2y18lte_defconfig "$GITHUB_WORKSPACE/kernel/android17.fragment"
-          make ARCH=arm olddefconfig
-          make ARCH=arm savedefconfig
-          cp defconfig arch/arm/configs/j2y18lte_defconfig
-          grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" .config
+          make ARCH=arm O="$KCONF_OUT" olddefconfig
+          make ARCH=arm O="$KCONF_OUT" savedefconfig
+          cp "$KCONF_OUT/defconfig" arch/arm/configs/j2y18lte_defconfig
+          grep -E "CONFIG_(BPF_SYSCALL|NET_CLS_BPF|OVERLAY_FS|ANDROID_BINDER_IPC)=" "$KCONF_OUT/.config"
+          rm -rf "$KCONF_OUT"
+          # The build below uses a separate output directory, so the source
+          # tree must not carry an in-tree .config/include/config (see
+          # prepare3 in the kernel Makefile).
+          test ! -e .config && test ! -d include/config
 
       - name: Prune source trees the system image does not use
         env:

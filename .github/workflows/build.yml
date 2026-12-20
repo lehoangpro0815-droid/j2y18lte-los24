@@ -408,6 +408,32 @@ jobs:
           RESTORE_DIR="$RUNNER_TEMP/out-restore"
           rm -rf "$RESTORE_DIR"
           mkdir -p "$RESTORE_DIR"
+          # A fresh sync + pre-analysis prune leaves only ~30 GiB free, but
+          # the uncompressed out/ is ~35 GiB and the compressed checkpoint
+          # parts add another ~10 GiB.  The previous run's tiny los24-armv7-out
+          # artifact has pruned-projects.txt; delete those trees first to get
+          # ~30 GiB back before downloading and extracting the checkpoint.
+          META_DIR="$RESTORE_DIR/meta"
+          mkdir -p "$META_DIR"
+          gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            -n los24-armv7-out -D "$META_DIR" || true
+          if [ -f "$META_DIR/pruned-projects.txt" ]; then
+            echo "freeing source projects pruned by run $RESUME_RUN_ID"
+            removed=0
+            while IFS= read -r p; do
+              case "$p" in
+                ''|/*|*..*) continue ;;
+              esac
+              if [ -e "$p" ]; then
+                rm -rf -- "$p"
+                removed=$((removed + 1))
+              fi
+            done < "$META_DIR/pruned-projects.txt"
+            echo "removed $removed pruned projects before restore"
+          else
+            echo "warning: previous pruned-projects.txt not found" >&2
+          fi
+          df -h / | tail -1
           gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --pattern "los24-out-ckpt-$RESUME_RUN_ID-*" -D "$RESTORE_DIR"
           mapfile -t CKPT_PARTS < <(find "$RESTORE_DIR" -type f -name 'part-*' | sort)
@@ -416,6 +442,7 @@ jobs:
           cat "${CKPT_PARTS[@]}" | zstd -d -c \
             | tar --format=posix --preserve-permissions --no-same-owner -xf - -C .
           rm -rf "$RESTORE_DIR"
+          df -h / | tail -1
           test -f .checkpoint-source.sha1
           test -d out
           NINJA=prebuilts/build-tools/linux-x86/bin/ninja

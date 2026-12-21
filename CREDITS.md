@@ -33,6 +33,7 @@ xuất xứ. Không có file nhị phân độc quyền nào (blob Samsung/Qualc
 | [`LineageOS/android_packages_resources_devicesettings`](https://github.com/LineageOS/android_packages_resources_devicesettings) `lineage-24.0` | DeviceSettings |
 | [`LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9`](https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9) | toolchain GCC 4.9 cho kernel 3.18 |
 | [`LineageOS/android_hardware_qcom_media`](https://github.com/LineageOS/android_hardware_qcom_media) nhánh `lineage-24.0-caf-msm8953` | HAL venc/vdec msm8953; `patches/hardware_qcom_media/` là bản vá tương thích UAPI Samsung 3.18 của repo port này |
+| [`LineageOS/android_hardware_qcom-caf_common`](https://github.com/LineageOS/android_hardware_qcom-caf_common) `lineage-24.0` | memtrack HAL; `patches/hardware_qcom_common/` sửa format `%ld` cho armv7 |
 
 ## Blobs (không phân phối)
 

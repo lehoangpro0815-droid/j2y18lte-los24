@@ -1,0 +1,32 @@
+From 0ec3209501cddc2236fd71e1c5934a1f6e864a4b Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Mon, 21 Dec 2026 16:55:00 +0700
+Subject: [PATCH] memtrack: fix int64 format specifier on 32-bit arm
+
+On armv7 long is 32 bits, but MemtrackRecord::sizeInBytes is int64_t
+(long long), so the "%ld" in the kgsl debug log trips -Werror,-Wformat
+and the vendor memtrack service does not compile.  Print it as long long
+with an explicit cast, which is correct on both 32- and 64-bit targets.
+---
+ memtrack/memtrack_kgsl.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/memtrack/memtrack_kgsl.cpp b/memtrack/memtrack_kgsl.cpp
+index 76d542b..ceca0a3 100644
+--- a/memtrack/memtrack_kgsl.cpp
++++ b/memtrack/memtrack_kgsl.cpp
+@@ -111,9 +111,9 @@ int getKgslMemory(int pid, MemtrackType type,
+   }
+   if (records && !records->empty()) {
+     for (auto &v : *records) {
+-      ALOGI_IF(DEBUG, "getKgslMemory: pid: %d type: %s flags: 0x%x size: %ld bytes", pid,
++      ALOGI_IF(DEBUG, "getKgslMemory: pid: %d type: %s flags: 0x%x size: %lld bytes", pid,
+             aidl::android::hardware::memtrack::toString(type).c_str(), v.flags,
+-            v.sizeInBytes);
++            static_cast<long long>(v.sizeInBytes));
+     }
+   }
+   return 0;
+-- 
+2.53.0
+

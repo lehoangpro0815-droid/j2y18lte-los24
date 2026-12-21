@@ -13,6 +13,7 @@ frameworks/base			frameworks_base
 frameworks/native		frameworks_native
 frameworks/opt/telephony	frameworks_opt_telephony
 hardware/libhardware_legacy	hardware_libhardware_legacy
+hardware/qcom-caf/common		hardware_qcom_common
 hardware/qcom-caf/msm8953/media	hardware_qcom_media
 hardware/lineage/interfaces	hardware_lineage_interfaces
 hardware/ril			hardware_ril

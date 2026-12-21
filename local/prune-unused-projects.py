@@ -49,9 +49,83 @@ def ancestors(path):
     return {"/".join(parts[:i]) for i in range(1, len(parts) + 1)}
 
 
+# htmlnotice reads license text paths out of license metadata, so those files
+# are never ninja inputs and a graph-driven prune cannot see them.  Keep any
+# file/directory that looks like a license text when dropping a project.
+LICENSE_PREFIXES = ("notice", "license", "licence", "copying", "copyright")
+LICENSE_DIRS = ("licenses", "license", "licences", "licence")
+
+
+def is_license_path(parts, name):
+    low = name.lower()
+    if any(low.startswith(p) for p in LICENSE_PREFIXES):
+        return True
+    return any(part.lower() in LICENSE_DIRS for part in parts)
+
+
+def remove_project(path):
+    """Delete a project but keep its license text files.
+
+    Returns True if the directory existed.
+    """
+    if not os.path.isdir(path) or os.path.islink(path):
+        return False
+    for dirpath, dirnames, filenames in os.walk(path, topdown=False):
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, path).split(os.sep)
+            if is_license_path(rel[:-1], name):
+                continue
+            try:
+                os.unlink(full)
+            except FileNotFoundError:
+                pass
+        for name in dirnames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, path).split(os.sep)
+            if is_license_path(rel[:-1], name):
+                continue
+            try:
+                if os.path.islink(full):
+                    os.unlink(full)
+                else:
+                    os.rmdir(full)
+            except OSError:
+                # Still holds a kept license file, so leave the directory.
+                pass
+    return True
+
+
+def remove_list(list_path):
+    cwd = os.path.realpath(os.getcwd()) + os.sep
+    keep = ALWAYS_KEEP
+    removed = kept = 0
+    with open(list_path) as f:
+        for line in f:
+            p = line.strip()
+            if not p or p.startswith("/") or ".." in p.split("/"):
+                continue
+            if any(p == k or k.startswith(p + "/") or p.startswith(k + "/")
+                   for k in keep):
+                print("keep %s" % p)
+                kept += 1
+                continue
+            real = os.path.realpath(p)
+            if not real.startswith(cwd):
+                print("skip %s (outside source root)" % p)
+                continue
+            if remove_project(p):
+                removed += 1
+    print("remove-list: removed contents of %d projects, kept %d bootstrap projects"
+          % (removed, kept), flush=True)
+
+
 def main():
     if len(sys.argv) == 2 and sys.argv[1] == "--keep-list":
         print("\n".join(ALWAYS_KEEP))
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--remove-list":
+        remove_list(sys.argv[2])
         return
     if len(sys.argv) < 4:
         raise SystemExit("usage: %s <ninja> <ninja-file> <target> [...]" % sys.argv[0])
@@ -155,12 +229,8 @@ def main():
         if not real.startswith(cwd_real):
             print("prune: skipping %s (outside source root)" % p)
             continue
-        try:
-            shutil.rmtree(p)
+        if remove_project(p):
             removed += 1
-        except FileNotFoundError:
-            # A parent project directory was already removed.
-            pass
     after = shutil.disk_usage(cwd).free
     print("prune: removed %d projects, freed %.1f GiB (free %.1f GiB)"
           % (removed, (after - before) / 2**30, after / 2**30), flush=True)

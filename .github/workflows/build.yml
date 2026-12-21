@@ -419,33 +419,10 @@ jobs:
             -n los24-armv7-out -D "$META_DIR" || true
           if [ -f "$META_DIR/pruned-projects.txt" ]; then
             echo "freeing source projects pruned by run $RESUME_RUN_ID"
-            # Keep projects the workflow/soong bootstrap itself needs even if
-            # the old pruned list did not know about them; soong_ui.bash scans
-            # external/starlark-go on every invocation (lunch, --dumpvar-mode).
-            KEEP_PROJECTS=$(python3 "$GITHUB_WORKSPACE/local/prune-unused-projects.py" --keep-list)
-            removed=0
-            while IFS= read -r p; do
-              case "$p" in
-                ''|/*|*..*) continue ;;
-              esac
-              keep=0
-              while IFS= read -r k; do
-                [ -n "$k" ] || continue
-                if [ "$p" = "$k" ] || [[ "$k" == "$p/"* ]]; then
-                  keep=1
-                  break
-                fi
-              done <<< "$KEEP_PROJECTS"
-              if [ "$keep" = 1 ]; then
-                echo "keeping bootstrap project $p"
-                continue
-              fi
-              if [ -e "$p" ]; then
-                rm -rf -- "$p"
-                removed=$((removed + 1))
-              fi
-            done < "$META_DIR/pruned-projects.txt"
-            echo "removed $removed pruned projects before restore"
+            # The helper keeps bootstrap projects and license text files that
+            # htmlnotice reads from metadata but ninja never lists as inputs.
+            python3 "$GITHUB_WORKSPACE/local/prune-unused-projects.py" \
+              --remove-list "$META_DIR/pruned-projects.txt"
           else
             echo "warning: previous pruned-projects.txt not found" >&2
           fi

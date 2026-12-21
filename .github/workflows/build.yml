@@ -476,13 +476,15 @@ jobs:
             "$NINJA" "$NINJA_FILE" "${PRUNE_TARGETS[@]}"
           python3 "$GITHUB_WORKSPACE/local/source-manifest.py" restore-mtimes \
             . .checkpoint-source.sha1
-          # external/starlark-go was pruned before the old checkpoint manifest
-          # was written, so restore-mtimes leaves this freshly synced copy
-          # current and microfactory would rebuild soong_ui.  The project was
-          # unchanged; backdate it to keep the restored toolchain/graph.
-          if [ -d external/starlark-go ]; then
-            find external/starlark-go -exec touch -h -d '2020-01-01 00:00:00 UTC' {} +
-          fi
+          # Some kept projects were pruned before the old checkpoint manifest
+          # was written, so restore-mtimes leaves these freshly synced copies
+          # current.  They were unchanged; backdate them so microfactory does
+          # not rebuild soong_ui and license timestamps do not dirty notices.
+          for p in external/starlark-go prebuilts/runtime; do
+            if [ -d "$p" ]; then
+              find "$p" -exec touch -h -d '2020-01-01 00:00:00 UTC' {} +
+            fi
+          done
           pending=$("$NINJA" -f "$NINJA_FILE" -n "$TARGET" 2>/dev/null | wc -l || true)
           echo "resume: $pending ninja dry-run action lines pending for $TARGET"
           df -h / | tail -1

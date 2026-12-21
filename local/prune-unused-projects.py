@@ -37,6 +37,9 @@ ALWAYS_KEEP = (
     "prebuilts/bazel/common/proto",
     "external/golang-protobuf",  # google.golang.org/protobuf
     "external/starlark-go",    # go.starlark.net -> rbcrun, soong_ui
+    # htmlnotice reads license text paths from metadata instead of declaring
+    # them as ninja inputs; the mainline runtime SDK licenses live here.
+    "prebuilts/runtime",
     "vendor/samsung",
 )
 

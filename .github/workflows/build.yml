@@ -419,11 +419,27 @@ jobs:
             -n los24-armv7-out -D "$META_DIR" || true
           if [ -f "$META_DIR/pruned-projects.txt" ]; then
             echo "freeing source projects pruned by run $RESUME_RUN_ID"
+            # Keep projects the workflow/soong bootstrap itself needs even if
+            # the old pruned list did not know about them; soong_ui.bash scans
+            # external/starlark-go on every invocation (lunch, --dumpvar-mode).
+            KEEP_PROJECTS=$(python3 "$GITHUB_WORKSPACE/local/prune-unused-projects.py" --keep-list)
             removed=0
             while IFS= read -r p; do
               case "$p" in
                 ''|/*|*..*) continue ;;
               esac
+              keep=0
+              while IFS= read -r k; do
+                [ -n "$k" ] || continue
+                if [ "$p" = "$k" ] || [[ "$k" == "$p/"* ]]; then
+                  keep=1
+                  break
+                fi
+              done <<< "$KEEP_PROJECTS"
+              if [ "$keep" = 1 ]; then
+                echo "keeping bootstrap project $p"
+                continue
+              fi
               if [ -e "$p" ]; then
                 rm -rf -- "$p"
                 removed=$((removed + 1))
@@ -460,6 +476,13 @@ jobs:
             "$NINJA" "$NINJA_FILE" "${PRUNE_TARGETS[@]}"
           python3 "$GITHUB_WORKSPACE/local/source-manifest.py" restore-mtimes \
             . .checkpoint-source.sha1
+          # external/starlark-go was pruned before the old checkpoint manifest
+          # was written, so restore-mtimes leaves this freshly synced copy
+          # current and microfactory would rebuild soong_ui.  The project was
+          # unchanged; backdate it to keep the restored toolchain/graph.
+          if [ -d external/starlark-go ]; then
+            find external/starlark-go -exec touch -h -d '2020-01-01 00:00:00 UTC' {} +
+          fi
           pending=$("$NINJA" -f "$NINJA_FILE" -n "$TARGET" 2>/dev/null | wc -l || true)
           echo "resume: $pending ninja dry-run action lines pending for $TARGET"
           df -h / | tail -1
@@ -467,6 +490,7 @@ jobs:
       - name: Build
         id: build
         env:
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
           TARGET: ${{ inputs.target }}
           WITH_DEXPREOPT: ${{ inputs.dexpreopt }}
           MIN_FREE_GB: ${{ inputs.min_free_gb }}
@@ -501,13 +525,20 @@ jobs:
               fi
             fi
           fi
-          if [ "$ZRAM_ON" = 1 ]; then SWAP_GB=16; else SWAP_GB=20; fi
-          echo "swapfile ${SWAP_GB}G (zram=$ZRAM_ON)"
-          sudo fallocate -l "${SWAP_GB}G" /swapfile2 \
-            || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=$((SWAP_GB * 1024)) status=none
-          sudo chmod 600 /swapfile2
-          sudo mkswap /swapfile2
-          sudo swapon /swapfile2
+          # The temporary disk-backed swapfile is only needed for the fresh
+          # soong_build analysis.  On resume the graph is restored, so skip
+          # it and keep the disk for out/.
+          if [ -z "${RESUME_RUN_ID:-}" ]; then
+            if [ "$ZRAM_ON" = 1 ]; then SWAP_GB=16; else SWAP_GB=20; fi
+            echo "swapfile ${SWAP_GB}G (zram=$ZRAM_ON)"
+            sudo fallocate -l "${SWAP_GB}G" /swapfile2 \
+              || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=$((SWAP_GB * 1024)) status=none
+            sudo chmod 600 /swapfile2
+            sudo mkswap /swapfile2
+            sudo swapon /swapfile2
+          else
+            echo "resume: skipping temporary analysis swapfile"
+          fi
           free -m
           swapon --show
 
@@ -521,12 +552,18 @@ jobs:
             done
           ) &
           MEMLOG=$!
-          m nothing -j4 2>&1 | tee soong.log
+          if [ -z "${RESUME_RUN_ID:-}" ]; then
+            m nothing -j4 2>&1 | tee soong.log
+          else
+            echo "resume: keeping restored Soong graph; skipping m nothing" | tee soong.log
+          fi
           kill "$MEMLOG" 2>/dev/null || true
           # The build runs for hours with only 16 GB RAM.  Keep the 16 GB
           # zram swap active for it, but drop the disk-backed swapfile so the
           # disk stays free for out/.  Without zram, keep the swapfile.
-          if [ "$ZRAM_ON" = 1 ]; then
+          if [ ! -e /swapfile2 ]; then
+            echo "no temporary swapfile to remove"
+          elif [ "$ZRAM_ON" = 1 ]; then
             sudo swapoff /swapfile2 || true
             sudo rm -f /swapfile2
             echo "keeping zram swap for the build; removed /swapfile2"

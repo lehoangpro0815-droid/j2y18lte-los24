@@ -26,9 +26,17 @@ import xml.etree.ElementTree as ET
 ALWAYS_KEEP = (
     "build/make",
     "build/soong",
+    "build/blueprint",
     "device/samsung",
     "kernel/samsung",
     "prebuilts/build-tools",   # the ninja binary running this build
+    # soong_ui.bash bootstraps soong_ui/mk2rbc/rbcrun/release-config with
+    # microfactory on every invocation and scans these Go pkg-paths even
+    # when the binaries are already up to date.  They are not ninja inputs.
+    "prebuilts/go",            # GOROOT for microfactory/go
+    "prebuilts/bazel/common/proto",
+    "external/golang-protobuf",  # google.golang.org/protobuf
+    "external/starlark-go",    # go.starlark.net -> rbcrun, soong_ui
     "vendor/samsung",
 )
 
@@ -39,6 +47,9 @@ def ancestors(path):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--keep-list":
+        print("\n".join(ALWAYS_KEEP))
+        return
     if len(sys.argv) < 4:
         raise SystemExit("usage: %s <ninja> <ninja-file> <target> [...]" % sys.argv[0])
     ninja, ninja_file = sys.argv[1:3]
@@ -123,8 +134,10 @@ def main():
     protected = set()
     for p in needed:
         protected |= ancestors(p)
-    prune = sorted((p for p in projects
-                    if p not in protected and os.path.isdir(p)),
+    # Compute the full prune set, even for projects already deleted before a
+    # checkpoint restore, so /tmp/pruned-projects.txt still lists them for the
+    # next resume's pre-restore deletion.
+    prune = sorted((p for p in projects if p not in protected),
                    key=lambda p: (p.count("/"), p))
 
     before = shutil.disk_usage(cwd).free

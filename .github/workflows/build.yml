@@ -519,8 +519,19 @@ jobs:
               find "$p" -exec touch -h -d '2020-01-01 00:00:00 UTC' {} +
             fi
           done
-          pending=$("$NINJA" -f "$NINJA_FILE" -n "$TARGET" 2>/dev/null | wc -l || true)
+          echo "=== ninja state after restore"
+          ls -l out/.ninja_log out/.ninja_deps "$NINJA_FILE" 2>&1 || true
+          head -3 "$NINJA_FILE" 2>/dev/null || true
+          head -2 out/.ninja_log 2>/dev/null || true
+          wc -l out/.ninja_log 2>/dev/null || true
+          "$NINJA" -f "$NINJA_FILE" -n -d explain "$TARGET" \
+            > /tmp/ninja-dry.out 2> /tmp/ninja-explain.txt || true
+          pending=$(wc -l < /tmp/ninja-dry.out)
           echo "resume: $pending ninja dry-run action lines pending for $TARGET"
+          grep '^ninja explain:' /tmp/ninja-explain.txt \
+            | sed -E "s/^ninja explain: //; s/'[^']*'/X/g; s/[0-9]+/N/g" \
+            | sort | uniq -c | sort -rn | head -20 || true
+          head -15 /tmp/ninja-explain.txt || true
           df -h / | tail -1
 
       - name: Build
@@ -536,6 +547,12 @@ jobs:
           set -euxo pipefail
           cd source
           export LC_ALL=C
+          # soong_ui normally exports these for ninja commands; we invoke the
+          # restored graph directly, so set the ones build tools read.
+          export OUT_DIR=out
+          export ANDROID_BUILD_TOP="$PWD"
+          export PYTHONDONTWRITEBYTECODE=1
+          export BUILD_DATETIME_FILE="$OUT_DIR/build_date.txt"
           . build/envsetup.sh
           lunch lineage_j2y18lte-cp2a-userdebug
           df -h / | tail -1

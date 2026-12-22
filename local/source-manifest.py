@@ -136,6 +136,9 @@ def restore_cmd(root, manifest):
         else:
             target_ns = now_ns
             changed += 1
+            if changed <= 20:
+                print("source-manifest: changed/new %s"
+                      % rel.decode("utf-8", "replace"), flush=True)
         try:
             os.utime(full, ns=(target_ns, target_ns), follow_symlinks=False)
         except (OSError, NotImplementedError):

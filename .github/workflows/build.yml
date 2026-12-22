@@ -32,6 +32,10 @@ on:
         description: "Abort below this much free disk after the pre-analysis prune"
         required: false
         default: "20"
+      disk_reserve_mb:
+        description: "Interrupt ninja below this much free disk so the checkpoint can be saved"
+        required: false
+        default: "8192"
       resume_run_id:
         description: "Previous run id whose los24-out-ckpt-<id>-* artifacts restore out/ (empty = cold build)"
         required: false
@@ -83,11 +87,15 @@ jobs:
                       /opt/hostedtoolcache \
                       /usr/local/.ghcup \
                       /usr/local/share/powershell \
-                      /opt/az \
+                      /opt/az /opt/microsoft /opt/google /opt/pipx \
                       /usr/share/swift \
                       /usr/local/lib/node_modules \
                       /opt/Google \
-                      /usr/lib/firefox /usr/lib/firefox-* 2>/dev/null || true
+                      /usr/lib/firefox /usr/lib/firefox-* \
+                      /usr/lib/jvm /usr/lib/mono /usr/lib/debug \
+                      /usr/share/doc /usr/share/man /usr/share/info \
+                      /var/lib/docker /var/lib/containerd \
+                      /usr/local/aws-cli /usr/local/aws-sam-cli 2>/dev/null || true
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* 2>/dev/null || true
           sudo docker image prune -a -f 2>/dev/null || true
@@ -193,7 +201,7 @@ jobs:
             df -h / | tail -1
           done
           echo "=== sync complete"
-          du -sh . .repo 2>/dev/null || true
+          du -sh .repo . 2>/dev/null || true
           if [ "$APPLY_PATCHES" = "true" ]; then
             echo "=== framework patches"
             cat patch-apply.log
@@ -408,11 +416,10 @@ jobs:
           RESTORE_DIR="$RUNNER_TEMP/out-restore"
           rm -rf "$RESTORE_DIR"
           mkdir -p "$RESTORE_DIR"
-          # A fresh sync + pre-analysis prune leaves only ~30 GiB free, but
-          # the uncompressed out/ is ~35 GiB and the compressed checkpoint
-          # parts add another ~10 GiB.  The previous run's tiny los24-armv7-out
-          # artifact has pruned-projects.txt; delete those trees first to get
-          # ~30 GiB back before downloading and extracting the checkpoint.
+          # A fresh sync + pre-analysis prune leaves only ~30 GiB free while
+          # the restored out/ is ~52 GiB, so every gigabyte matters.  The
+          # previous run's tiny los24-armv7-out artifact has
+          # pruned-projects.txt; delete those trees first to get ~30 GiB back.
           META_DIR="$RESTORE_DIR/meta"
           mkdir -p "$META_DIR"
           gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
@@ -426,16 +433,53 @@ jobs:
           else
             echo "warning: previous pruned-projects.txt not found" >&2
           fi
+          # repo never runs again in this job and the per-project git dirs
+          # are only metadata; keep .repo/manifests (some makefiles query it)
+          # but drop the indexes so the tree is not carrying them around.
+          du -sh .repo 2>/dev/null || true
+          rm -rf .repo/projects .repo/project-objects
+          # The remaining compiles are few, so the restored ccache is not
+          # worth 2 GiB of the disk the restored out/ needs.
+          du -sh "$HOME/.ccache" 2>/dev/null || true
+          rm -rf "$HOME/.ccache"
           df -h / | tail -1
-          gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --pattern "los24-out-ckpt-$RESUME_RUN_ID-*" -D "$RESTORE_DIR"
-          mapfile -t CKPT_PARTS < <(find "$RESTORE_DIR" -type f -name 'part-*' | sort)
-          echo "checkpoint parts: ${#CKPT_PARTS[@]}"
-          test "${#CKPT_PARTS[@]}" -gt 0
-          cat "${CKPT_PARTS[@]}" | zstd -d -c \
-            | tar --format=posix --preserve-permissions --no-same-owner -xf - -C .
+          # The previous out/ is ~52 GiB uncompressed and the checkpoint is
+          # ~18 GiB of parts; downloading every part before extracting cannot
+          # fit next to the source tree.  Stream the parts one at a time
+          # through a fifo into a single zstd|tar pipeline, so only one part
+          # is on disk at a time.
+          PART_NAMES=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[].name' \
+            | grep -E "^los24-out-ckpt-${RESUME_RUN_ID}-[0-9]{2}$" | sort || true)
+          echo "checkpoint parts:"; echo "$PART_NAMES"
+          test -n "$PART_NAMES"
+          STREAM="$RUNNER_TEMP/ckpt.fifo"
+          rm -f "$STREAM"
+          mkfifo "$STREAM"
+          ( zstd -d -c < "$STREAM" \
+              | tar --format=posix --preserve-permissions --no-same-owner -xf - -C . ) &
+          EXTRACT_PID=$!
+          exec 9> "$STREAM"
+          for name in $PART_NAMES; do
+            one="$RUNNER_TEMP/ckpt-one"
+            rm -rf "$one"
+            mkdir -p "$one"
+            gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              -n "$name" -D "$one"
+            part=$(find "$one" -type f | head -1)
+            test -n "$part"
+            echo "streaming $name ($(stat -c %s "$part") bytes)"
+            cat "$part" >&9
+            rm -rf "$one"
+            df -h / | tail -1
+          done
+          exec 9>&-
+          wait "$EXTRACT_PID"
+          rm -f "$STREAM"
           rm -rf "$RESTORE_DIR"
           df -h / | tail -1
+          du -sh out 2>/dev/null || true
           test -f .checkpoint-source.sha1
           test -d out
           NINJA=prebuilts/build-tools/linux-x86/bin/ninja
@@ -474,6 +518,7 @@ jobs:
           WITH_DEXPREOPT: ${{ inputs.dexpreopt }}
           MIN_FREE_GB: ${{ inputs.min_free_gb }}
           BUILD_BUDGET_MINUTES: ${{ inputs.build_budget_minutes }}
+          DISK_RESERVE_MB: ${{ inputs.disk_reserve_mb }}
         run: |
           set -euxo pipefail
           cd source
@@ -548,6 +593,12 @@ jobs:
             echo "keeping zram swap for the build; removed /swapfile2"
           else
             echo "no zram; keeping /swapfile2 for the build"
+          fi
+          # The runner image ships a 3 GiB /swapfile.  With zram active it is
+          # dead weight on a disk this build needs every gigabyte of.
+          if [ "$ZRAM_ON" = 1 ] && [ -e /swapfile ]; then
+            sudo swapoff /swapfile || true
+            sudo rm -f /swapfile && echo "removed the runner /swapfile; zram swap is active"
           fi
           free -m
           swapon --show
@@ -652,6 +703,11 @@ jobs:
             ''|*[!0-9]*) echo "invalid build budget: $budget_min" >&2; exit 1 ;;
           esac
           budget_sec=$((budget_min * 60))
+          reserve_mb=${DISK_RESERVE_MB:-8192}
+          case "$reserve_mb" in
+            ''|*[!0-9]*) echo "invalid disk reserve: $reserve_mb" >&2; exit 1 ;;
+          esac
+          echo "disk reserve: ${reserve_mb}MB"
           FIFO="$RUNNER_TEMP/ninja.fifo"
           NINJA_PIDFILE="$RUNNER_TEMP/ninja.pid"
           DISK_LOW="$RUNNER_TEMP/disk-low"
@@ -688,8 +744,8 @@ jobs:
               line="res $(date -u +%T) avail=${avail}MB swapfree=${swapfree}MB diskfree=${diskfree_mb}MB"
               echo "$line"
               echo "$line" >> "$RESLOG"
-              if [ "$diskfree_kb" -lt $((8 * 1024 * 1024)) ]; then
-                msg="reserve: disk free ${diskfree_mb}MB below 8192MB, interrupting ninja pid $NINJA_PID"
+              if [ "$diskfree_kb" -lt $((reserve_mb * 1024)) ]; then
+                msg="reserve: disk free ${diskfree_mb}MB below ${reserve_mb}MB, interrupting ninja pid $NINJA_PID"
                 echo "$msg"
                 echo "$msg" >> "$RESLOG"
                 : > "$DISK_LOW"

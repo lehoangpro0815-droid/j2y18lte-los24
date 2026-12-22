@@ -480,6 +480,19 @@ jobs:
           rm -rf "$RESTORE_DIR"
           df -h / | tail -1
           du -sh out 2>/dev/null || true
+          # The restored Soong graph uses the previous run's product config.
+          # Its product_config.json still carries the legacy PRIVATE_BUILD_DESC
+          # override that Android 17's gen_build_prop rejects; the device tree
+          # now says BuildDesc, so rewrite the restored copy (and drop any
+          # build.prop made from the old config) instead of re-running the
+          # whole analysis for one key.
+          for pc in $(find out/soong -name product_config.json -type f); do
+            if grep -q 'PRIVATE_BUILD_DESC=' "$pc"; then
+              sed -i 's/PRIVATE_BUILD_DESC=/BuildDesc=/g' "$pc"
+              echo "rewrote legacy build prop override in $pc"
+            fi
+          done
+          find out/soong/.intermediates/build/soong -name build.prop -delete 2>/dev/null || true
           test -f .checkpoint-source.sha1
           test -d out
           NINJA=prebuilts/build-tools/linux-x86/bin/ninja

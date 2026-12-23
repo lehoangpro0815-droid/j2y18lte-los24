@@ -549,6 +549,11 @@ jobs:
           # output.  Recreate them with their recorded mtimes; otherwise ninja
           # treats each missing output (and everything downstream) as dirty.
           python3 "$GITHUB_WORKSPACE/local/restore-depfiles.py" out/.ninja_log
+          # Checkpoints restored from a run before kernel.mk began prefixing
+          # module paths still have lib/modules/... entries in the system image
+          # file list.  Normalize the restored list and keep the old kernel
+          # recipe in the restored graph from rerunning and undoing it.
+          python3 "$GITHUB_WORKSPACE/local/fix-restored-kernel-file-list.py"
           echo "=== ninja state after restore"
           ls -l out/.ninja_log out/.ninja_deps "$NINJA_FILE" 2>&1 || true
           head -3 "$NINJA_FILE" 2>/dev/null || true

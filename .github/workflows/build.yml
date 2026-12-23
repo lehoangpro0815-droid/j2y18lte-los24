@@ -217,20 +217,30 @@ jobs:
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
 
-      - name: Pin Twelve to the revision the restored graph was built from
+      - name: Pin drifted projects to the revisions the restored graph was built from
         run: |
           set -euxo pipefail
           cd source
-          # The restored Soong graph globbed Twelve's Kotlin sources when the
-          # tree was at ee7c6b19206b.  Upstream has since split PlaybackService
-          # into listener subcomponents; the stale graph does not list the new
-          # files, so kotlinc fails on the new sources.  Pin the project to the
-          # graph revision, which also makes fresh builds reproducible.
-          rm -rf packages/apps/Twelve
-          mkdir -p packages/apps/Twelve
-          curl -fsSL --retry 3 \
-            https://github.com/LineageOS/android_packages_apps_Twelve/archive/ee7c6b19206bcf941536efd8ecb755892f02c942.tar.gz \
-            | tar -xz --strip-components=1 -C packages/apps/Twelve
+          # The restored Soong graph globbed Kotlin sources when the tree was
+          # older.  Upstream split Twelve's PlaybackService into listener
+          # subcomponents and added Updater's TV layout after that; the stale
+          # graph does not list the new files, so kotlinc fails on the new
+          # sources.  Pin those projects to revisions that match the graph,
+          # which also makes fresh builds reproducible.
+          pin_project() {
+            path=$1 repo=$2 sha=$3
+            rm -rf "$path"
+            mkdir -p "$path"
+            curl -fsSL --retry 3 \
+              "https://github.com/$repo/archive/$sha.tar.gz" \
+              | tar -xz --strip-components=1 -C "$path"
+          }
+          pin_project packages/apps/Twelve \
+            LineageOS/android_packages_apps_Twelve \
+            ee7c6b19206bcf941536efd8ecb755892f02c942
+          pin_project packages/apps/Updater \
+            LineageOS/android_packages_apps_Updater \
+            e04a26328ec54a848fbec7762f2f06d268667591
 
       - name: Install the device trees and stub the blob vendor tree
         run: |

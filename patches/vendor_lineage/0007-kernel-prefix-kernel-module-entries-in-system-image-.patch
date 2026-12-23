@@ -1,0 +1,68 @@
+From 0324d549f37f07517369da17e13ad601f2f50f0b Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Wed, 23 Dec 2026 22:44:34 +0700
+Subject: [PATCH] kernel: prefix kernel module entries in system image file
+ list
+
+When there is no vendor partition, TARGET_COPY_OUT_VENDOR is system/vendor
+and the kernel modules are staged under $(TARGET_OUT_VENDOR), inside
+$(TARGET_OUT).  The system image file list is relative to $(TARGET_OUT),
+so the entries kernel.mk appends must carry the vendor/ prefix.  Without
+it build_image.py looks for system/lib/modules/*.ko and fails.
+
+Prefix entries with the module output directory's path relative to
+$(TARGET_OUT) when the output is the system image file list and the
+modules are installed below $(TARGET_OUT).  Vendor, vendor_dlkm and
+system_dlkm file lists are relative to their own partition roots and stay
+unchanged.
+---
+ build/tasks/kernel.mk | 24 +++++++++++++++++++-----
+ 1 file changed, 19 insertions(+), 5 deletions(-)
+
+diff --git a/build/tasks/kernel.mk b/build/tasks/kernel.mk
+index d5f598b..2533d43 100644
+--- a/build/tasks/kernel.mk
++++ b/build/tasks/kernel.mk
+@@ -383,6 +383,20 @@ ifneq ($(filter $(FULL_KERNEL_BUILD),true)$(TARGET_KERNEL_PLATFORM_TARGET),)
+ # $(7): partition image intermediates file list
+ # $(8): external dependency module intermediates dir
+ # Depmod requires a well-formed kernel version so 0.0 is used as a placeholder.
++
++# $(1): output dir
++# $(2): partition image intermediates file list
++# The system image file list is relative to $(TARGET_OUT).  When modules are
++# installed in a subdirectory of $(TARGET_OUT) (system/vendor on devices
++# without a vendor partition), prefix its entries accordingly.  Other
++# partition file lists are relative to their own output directory.
++define kernel-module-file-list-prefix
++$(strip \
++  $(if $(filter $(systemimage_intermediates)/file_list.txt,$(2)), \
++    $(if $(filter $(TARGET_OUT)/%,$(1)), \
++      $(patsubst $(TARGET_OUT)/%,%/,$(filter $(TARGET_OUT)/%,$(1))))))
++endef
++
+ define build-image-kernel-modules-lineage
+     mkdir -p $(2)/lib/modules$(6)
+     cp $(1) $(2)/lib/modules$(6)
+@@ -418,13 +432,13 @@ define build-image-kernel-modules-lineage
+         exit 1; \
+     fi; \
+     if [ -n "$(7)" ]; then \
+-        echo lib/modules$(6)/modules.alias >> "$(7)"; \
+-        echo lib/modules$(6)/modules.dep >> "$(7)"; \
+-        if [ ! -z "$(5)" ]; then echo lib/modules$(6)/modules.load >> "$(7)"; fi; \
+-        echo lib/modules$(6)/modules.softdep >> "$(7)"; \
++        echo $(call kernel-module-file-list-prefix,$(2),$(7))lib/modules$(6)/modules.alias >> "$(7)"; \
++        echo $(call kernel-module-file-list-prefix,$(2),$(7))lib/modules$(6)/modules.dep >> "$(7)"; \
++        if [ ! -z "$(5)" ]; then echo $(call kernel-module-file-list-prefix,$(2),$(7))lib/modules$(6)/modules.load >> "$(7)"; fi; \
++        echo $(call kernel-module-file-list-prefix,$(2),$(7))lib/modules$(6)/modules.softdep >> "$(7)"; \
+         for MODULE in $(1); do \
+             BASENAME=$$(basename $$MODULE); \
+-            echo lib/modules$(6)/"$$BASENAME" >> "$(7)"; \
++            echo $(call kernel-module-file-list-prefix,$(2),$(7))lib/modules$(6)/"$$BASENAME" >> "$(7)"; \
+         done; \
+         sort -u "$(7)" -o "$(7)"; \
+     fi;
+-- 
+2.53.0
+

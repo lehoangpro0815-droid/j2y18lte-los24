@@ -217,6 +217,21 @@ jobs:
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
 
+      - name: Pin Twelve to the revision the restored graph was built from
+        run: |
+          set -euxo pipefail
+          cd source
+          # The restored Soong graph globbed Twelve's Kotlin sources when the
+          # tree was at ee7c6b19206b.  Upstream has since split PlaybackService
+          # into listener subcomponents; the stale graph does not list the new
+          # files, so kotlinc fails on the new sources.  Pin the project to the
+          # graph revision, which also makes fresh builds reproducible.
+          rm -rf packages/apps/Twelve
+          mkdir -p packages/apps/Twelve
+          curl -fsSL --retry 3 \
+            https://github.com/LineageOS/android_packages_apps_Twelve/archive/ee7c6b19206bcf941536efd8ecb755892f02c942.tar.gz \
+            | tar -xz --strip-components=1 -C packages/apps/Twelve
+
       - name: Install the device trees and stub the blob vendor tree
         run: |
           set -euxo pipefail
@@ -519,12 +534,18 @@ jobs:
               find "$p" -exec touch -h -d '2020-01-01 00:00:00 UTC' {} +
             fi
           done
+          # Ninja deletes generated .d files after reading them unless it is
+          # run with -d keepdepfile, so the restored tree is missing every .d
+          # output.  Recreate them with their recorded mtimes; otherwise ninja
+          # treats each missing output (and everything downstream) as dirty.
+          python3 "$GITHUB_WORKSPACE/local/restore-depfiles.py" out/.ninja_log
           echo "=== ninja state after restore"
           ls -l out/.ninja_log out/.ninja_deps "$NINJA_FILE" 2>&1 || true
           head -3 "$NINJA_FILE" 2>/dev/null || true
           head -2 out/.ninja_log 2>/dev/null || true
           wc -l out/.ninja_log 2>/dev/null || true
-          "$NINJA" -f "$NINJA_FILE" -n -d explain "$TARGET" \
+          "$NINJA" -f "$NINJA_FILE" -n -d explain \
+            -d keepdepfile -d keeprsp "$TARGET" \
             > /tmp/ninja-dry.out 2> /tmp/ninja-explain.txt || true
           pending=$(wc -l < /tmp/ninja-dry.out)
           echo "resume: $pending ninja dry-run action lines pending for $TARGET"
@@ -753,7 +774,8 @@ jobs:
           TEE_PID=$!
           timeout --foreground --signal=INT --kill-after=300 "$budget_sec" \
             sh -c 'echo $$ > "$0"; exec "$@"' "$NINJA_PIDFILE" \
-            "$NINJA" -f "$NINJA_FILE" -j4 "$TARGET" > "$FIFO" 2>&1 &
+            "$NINJA" -f "$NINJA_FILE" -d keepdepfile -d keeprsp \
+            -j4 "$TARGET" > "$FIFO" 2>&1 &
           TIMEOUT_PID=$!
           for _ in $(seq 1 100); do
             [ -s "$NINJA_PIDFILE" ] && break
@@ -805,7 +827,8 @@ jobs:
           if [ "$TARGET" = systemimage ] && [ "$rc" -eq 0 ]; then
             set +e
             timeout --foreground --signal=INT --kill-after=120 900 \
-              "$NINJA" -f "$NINJA_FILE" -j4 ramdisk bootimage \
+              "$NINJA" -f "$NINJA_FILE" -d keepdepfile -d keeprsp \
+              -j4 ramdisk bootimage \
               2>&1 | tee -a build.log
             boot_rc=${PIPESTATUS[0]}
             set -e

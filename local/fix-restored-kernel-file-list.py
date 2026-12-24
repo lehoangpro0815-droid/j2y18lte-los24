@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Prefix kernel module paths in a restored system image file list.
+"""Normalize a restored system image file list.
 
-Checkpoints made before kernel.mk prefixed module entries contain the old
-recipe.  When resuming we keep the restored Soong graph instead of running
-`m nothing`, so the old recipe is still in out/combined-*.ninja.  On devices
-without a vendor partition the system file list is relative to $(TARGET_OUT),
-so entries appended as lib/modules/... must instead be vendor/lib/modules/...
-to match the files installed under system/vendor/lib/modules.
+Checkpoints made before the device tree dropped trailing slashes from its RFS
+mount-point targets contain directory entries such as
+`vendor/rfs/apq/gnss/`.  Android 17's build_image.py rejects any entry that is
+not os.path.normpath()'d, and CopyInputDirectory handles the normalized
+directory entry itself.
 
-Rewrite the unprefixed entries in an existing restored file list, then set
-the list's mtime and move the kernel image timestamp past it.  Otherwise
-ninja considers the kernel image older than its file-list prerequisite and
-reruns the stale kernel recipe, which would overwrite the list with the
-unprefixed paths again.
+Checkpoints made before kernel.mk prefixed module entries contain old
+`lib/modules/...` lines.  On devices without a vendor partition the system
+file list is relative to $(TARGET_OUT), so entries appended as
+`lib/modules/...` must instead be `vendor/lib/modules/...` to match the files
+installed under system/vendor/lib/modules.
+
+Rewrite both forms in an existing restored file list, then set the list's
+mtime and move the kernel image timestamp past it.  Otherwise ninja considers
+the kernel image older than its file-list prerequisite and reruns the stale
+kernel recipe, which would overwrite the list with the old entries again.
 
 Usage: fix-restored-kernel-file-list.py [source-root]
 """
@@ -40,12 +44,19 @@ def main():
         seen = set()
         rewritten = 0
         for line in lines:
+            original = line
+            # build_image.py's CopyInputDirectory requires every entry to be
+            # normalized; a trailing slash also makes its isdir/link handling
+            # inconsistent.
+            line = os.path.normpath(line)
             if line.startswith("lib/modules/"):
-                vendor_path = os.path.join(product, "system", "vendor", line)
-                if os.path.exists(vendor_path):
-                    line = "vendor/" + line
-                    rewritten += 1
-            if line not in seen:
+                # Without a vendor partition these modules are installed
+                # under system/vendor/lib/modules, so the old unprefixed
+                # entries in the system image list are always wrong.
+                line = "vendor/" + line
+            if line != original:
+                rewritten += 1
+            if line and line not in seen:
                 seen.add(line)
                 new_lines.append(line)
         if not rewritten:
@@ -75,13 +86,13 @@ def main():
         for zimage in zimages:
             os.utime(zimage, ns=(newer_ns, newer_ns))
 
-        print("fix-restored-kernel-file-list: rewrote %d entries in %s; "
+        print("fix-restored-kernel-file-list: normalized %d entries in %s; "
               "touched %s" % (rewritten, file_list, ", ".join(zimages)),
               flush=True)
         fixed += 1
 
     if not fixed:
-        print("fix-restored-kernel-file-list: nothing to rewrite", flush=True)
+        print("fix-restored-kernel-file-list: nothing to normalize", flush=True)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,10 @@ resume, source files whose content is unchanged are backdated so ninja keeps
 the restored objects, while modified or new files keep the current time so
 ninja rebuilds everything that depends on them.
 
+Directories are backdated too: some rules list a source directory (for
+example bindgen inputs) rather than individual files, and a fresh sync gives
+those directories the current time.
+
 Usage:
   source-manifest.py write <source-root> <manifest>
   source-manifest.py restore-mtimes <source-root> <manifest>
@@ -123,11 +127,45 @@ def write_cmd(root, manifest):
     print("source-manifest: wrote %d files" % n, flush=True)
 
 
+def backdate_dirs(root, keep_current):
+    """Backdate all source directories except ancestors of changed files."""
+    root_b = os.fsencode(root)
+    keep = set()
+    for rel in keep_current:
+        parts = rel.split(b"/")[:-1]
+        for i in range(1, len(parts) + 1):
+            keep.add(b"/".join(parts[:i]))
+    old = changed = 0
+    for dirpath, dirnames, _ in os.walk(root_b, followlinks=False):
+        rel_dir = os.path.relpath(dirpath, root_b)
+        kept = []
+        for d in dirnames:
+            rel = d if rel_dir == b"." else rel_dir + b"/" + d
+            if d == b".git" or (rel_dir == b"." and d in EXCLUDE_TOP):
+                continue
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full):
+                continue
+            kept.append(d)
+            if rel in keep:
+                changed += 1
+                continue
+            try:
+                os.utime(full, ns=(OLD_NS, OLD_NS))
+                old += 1
+            except OSError:
+                pass
+        dirnames[:] = kept
+    print("source-manifest: %d directories backdated, %d kept current"
+          % (old, changed), flush=True)
+
+
 def restore_cmd(root, manifest):
     old = read_manifest(manifest)
     files = sorted(iter_files(root))
     now_ns = time.time_ns()
     unchanged = changed = 0
+    changed_files = []
     for digest, rel in hashes(root, files):
         full = os.path.join(os.fsencode(root), rel)
         if old.get(rel) == digest:
@@ -136,6 +174,7 @@ def restore_cmd(root, manifest):
         else:
             target_ns = now_ns
             changed += 1
+            changed_files.append(rel)
             if changed <= 20:
                 print("source-manifest: changed/new %s"
                       % rel.decode("utf-8", "replace"), flush=True)
@@ -143,6 +182,7 @@ def restore_cmd(root, manifest):
             os.utime(full, ns=(target_ns, target_ns), follow_symlinks=False)
         except (OSError, NotImplementedError):
             pass
+    backdate_dirs(root, changed_files)
     print("source-manifest: %d unchanged backdated, %d changed/new kept current"
           % (unchanged, changed), flush=True)
 

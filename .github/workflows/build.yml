@@ -564,6 +564,7 @@ jobs:
             > /tmp/ninja-dry.out 2> /tmp/ninja-explain.txt || true
           pending=$(wc -l < /tmp/ninja-dry.out)
           echo "resume: $pending ninja dry-run action lines pending for $TARGET"
+          head -20 /tmp/ninja-dry.out | cut -c1-300 || true
           grep '^ninja explain:' /tmp/ninja-explain.txt \
             | sed -E "s/^ninja explain: //; s/'[^']*'/X/g; s/[0-9]+/N/g" \
             | sort | uniq -c | sort -rn | head -20 || true

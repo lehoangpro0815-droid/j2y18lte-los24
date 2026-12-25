@@ -74,7 +74,11 @@ if [ "$MODE" != boot ]; then
     fi
     echo "[1/4] push system.img ($(du -h "$SYSIMG" | cut -f1), raw $raw_bytes bytes)"
     adb push "$SYSIMG" /data/merge/system.img
-    echo "[2/4] write it to $SYS (this takes a few minutes)"
+    echo "[2/4] unmount /system and write the raw image to $SYS (this takes a few minutes)"
+    # Writing the block device under a mounted ext4 lets dirty pages from the
+    # old filesystem overwrite the freshly written image; TWRP mounts /system
+    # automatically, so drop it first.
+    adb shell 'umount /system 2>/dev/null; umount /vendor 2>/dev/null; true'
     adb shell "dd if=/data/merge/system.img of=$SYS bs=4M && sync"
 fi
 

@@ -6,8 +6,10 @@
 #
 # <artifact-dir> is what `gh run download -n los24-armv7-out -D <dir>` gives
 # you: system.img, boot.img/ramdisk.img (if the CI managed to build them) and
-# the logs.  The phone has to be in TWRP (adb shell works there, fastboot does
-# not exist on Samsung).
+# the logs.  Android's build_image writes system.img as an Android sparse
+# image; this script expands it with simg2img and verifies the ext4 superblock
+# before writing the raw filesystem to the system partition.  The phone has to
+# be in TWRP (adb shell works there, fastboot does not exist on Samsung).
 #
 # Layout on the phone:
 #   /data/merge/system.img        raw ext4 system image from the build
@@ -39,11 +41,39 @@ BOOT=/dev/block/bootdevice/by-name/boot
 [ -f "$ART/system.img" ] || { echo "missing $ART/system.img" >&2; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "no adb device - boot TWRP first" >&2; exit 1; }
 
+RAW_SYS=""
+cleanup() { [ -z "$RAW_SYS" ] || rm -f "$RAW_SYS"; }
+trap cleanup EXIT
+
+SYSIMG="$ART/system.img"
+if [ "$MODE" != boot ] && file "$SYSIMG" | grep -q 'Android sparse image'; then
+    command -v simg2img >/dev/null || {
+        echo "simg2img is required to expand the sparse system.img" >&2
+        exit 1
+    }
+    RAW_SYS="$ART/system.raw.img"
+    rm -f "$RAW_SYS"
+    echo "[0/4] expanding sparse system.img -> $RAW_SYS"
+    simg2img "$SYSIMG" "$RAW_SYS"
+    SYSIMG="$RAW_SYS"
+fi
+
+if [ "$MODE" != boot ]; then
+    magic=$(dd if="$SYSIMG" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "$magic" = "53ef" ] || { echo "$SYSIMG is not an ext4 filesystem (magic $magic)" >&2; exit 1; }
+fi
+
 adb shell 'mkdir -p /data/merge'
 
 if [ "$MODE" != boot ]; then
-    echo "[1/4] push system.img ($(du -h "$ART/system.img" | cut -f1))"
-    adb push "$ART/system.img" /data/merge/system.img
+    raw_bytes=$(stat -c %s "$SYSIMG")
+    part_bytes=$(adb shell "blockdev --getsize64 $SYS" | tr -d '\r')
+    if [ "$raw_bytes" -gt "$part_bytes" ]; then
+        echo "$SYSIMG ($raw_bytes bytes) does not fit $SYS ($part_bytes bytes)" >&2
+        exit 1
+    fi
+    echo "[1/4] push system.img ($(du -h "$SYSIMG" | cut -f1), raw $raw_bytes bytes)"
+    adb push "$SYSIMG" /data/merge/system.img
     echo "[2/4] write it to $SYS (this takes a few minutes)"
     adb shell "dd if=/data/merge/system.img of=$SYS bs=4M && sync"
 fi

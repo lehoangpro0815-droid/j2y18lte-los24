@@ -940,6 +940,7 @@ jobs:
           set -euxo pipefail
           cd source
           ls -lh out/target/product/j2y18lte/ 2>/dev/null | head -40 || true
+          rm -rf "$GITHUB_WORKSPACE/artifacts"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           # Only the tail of the logs: a cold armv7 build log is hundreds of
           # megabytes and the interesting part is always the end.
@@ -950,13 +951,22 @@ jobs:
             cp "$GITHUB_WORKSPACE/resources.log" "$GITHUB_WORKSPACE/artifacts/" || true
           [ -f /tmp/pruned-projects.txt ] && \
             cp /tmp/pruned-projects.txt "$GITHUB_WORKSPACE/artifacts/" || true
+          # The disk guard lets the build finish with as little as a few hundred
+          # MB free.  Copying the ~3.5 GB system.img into artifacts/ fills the
+          # runner disk and kills the job before upload, throwing away a
+          # finished build.  out/ and the workspace are on the same filesystem,
+          # so hard-link the images instead: no data blocks are duplicated and
+          # upload-artifact streams the existing files.
           for f in out/target/product/j2y18lte/system.img \
                    out/target/product/j2y18lte/boot.img \
                    out/target/product/j2y18lte/ramdisk.img \
                    out/target/product/j2y18lte/kernel; do
-            [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/artifacts/" || true
+            [ -f "$f" ] || continue
+            ln "$f" "$GITHUB_WORKSPACE/artifacts/$(basename "$f")"
+            echo "linked $(basename "$f") ($(stat -c %s "$f") bytes)"
           done
-          du -sh "$GITHUB_WORKSPACE/artifacts"
+          ls -lh "$GITHUB_WORKSPACE/artifacts"
+          df -h / | tail -1
 
       - name: Upload artifacts
         if: always()

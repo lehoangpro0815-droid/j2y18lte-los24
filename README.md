@@ -1,3 +1,4 @@
+boot fail
 # j2y18lte — LineageOS 24.0 (Android 17), armv7, no vendor partition
 
 Port of **LineageOS 24.0 / Android 17** to the **Samsung Galaxy J2 Pro 2018**

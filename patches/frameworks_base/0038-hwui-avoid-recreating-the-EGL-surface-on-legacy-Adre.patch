@@ -1,0 +1,31 @@
+From 872be594caae3d3f100d3d453f9e9206d06eab8b Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Sun, 27 Dec 2026 11:40:45 +0700
+Subject: [PATCH 1/2] hwui: avoid recreating the EGL surface on legacy Adreno
+ 3xx
+
+Android 17's SkiaOpenGLPipeline keeps the ANativeWindow and recreates the EGL surface from makeCurrent() when the surface is not ready. That path triggers GPU page faults on legacy Adreno 3xx GPUs; revert to the pre-Android-14 behaviour of just making the existing surface current.
+---
+ libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp b/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp
+index 66ceb4a..87261ca 100644
+--- a/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp
++++ b/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp
+@@ -58,12 +58,8 @@ SkiaOpenGLPipeline::~SkiaOpenGLPipeline() {
+ MakeCurrentResult SkiaOpenGLPipeline::makeCurrent() {
+     bool wasSurfaceless = mEglManager.isCurrent(EGL_NO_SURFACE);
+ 
+-    // In case the surface was destroyed (e.g. a previous trimMemory call) we
+-    // need to recreate it here.
+     if (mHardwareBuffer) {
+         mRenderThread.requireGlContext();
+-    } else if (!isSurfaceReady() && mNativeWindow) {
+-        setSurface(mNativeWindow.get(), mSwapBehavior);
+     }
+ 
+     EGLint error = 0;
+-- 
+2.53.0
+

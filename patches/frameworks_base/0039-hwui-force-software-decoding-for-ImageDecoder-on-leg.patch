@@ -1,0 +1,28 @@
+From 1ed48a1c0bbc0917ea15ae48aeed3f75e9d06f05 Mon Sep 17 00:00:00 2001
+From: LineageOS port <port@localhost>
+Date: Sun, 27 Dec 2026 11:40:45 +0700
+Subject: [PATCH 2/2] hwui: force software decoding for ImageDecoder on legacy
+ Adreno 3xx
+
+The Android 17 hardware bitmap uploader crashes in libGLESv2_adreno's glTexSubImage2D on Adreno 308. Decode ImageDecoder output to a software bitmap so the hardware bitmap path is not exercised by framework image decoding.
+---
+ libs/hwui/jni/ImageDecoder.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/libs/hwui/jni/ImageDecoder.cpp b/libs/hwui/jni/ImageDecoder.cpp
+index aa329fb..6477476 100644
+--- a/libs/hwui/jni/ImageDecoder.cpp
++++ b/libs/hwui/jni/ImageDecoder.cpp
+@@ -280,6 +280,9 @@ static jobject ImageDecoder_nDecodeBitmap(JNIEnv* env, jobject /*clazz*/, jlong
+                                           jboolean requireUnpremul, jboolean preferRamOverQuality,
+                                           jboolean asAlphaMask, jlong colorSpaceHandle,
+                                           jboolean extended, jlong allocationLimit) {
++    // Legacy Adreno 3xx cannot reliably map A17 hardware bitmaps; force
++    // software decoding so the hardware bitmap uploader is not used.
++    allocator = kSoftware_Allocator;
+     ATRACE_CALL();
+     auto* decoder = reinterpret_cast<ImageDecoder*>(nativePtr);
+     if (!decoder->setTargetSize(targetWidth, targetHeight)) {
+-- 
+2.53.0
+

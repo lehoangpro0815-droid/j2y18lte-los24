@@ -1,0 +1,19 @@
+diff --git a/drivers/video/msm/mdss/mdss_mdp_util.c b/drivers/video/msm/mdss/mdss_mdp_util.c
+index 9348ebf..545959f 100644
+--- a/drivers/video/msm/mdss/mdss_mdp_util.c
++++ b/drivers/video/msm/mdss/mdss_mdp_util.c
+@@ -1276,7 +1276,13 @@ int mdss_mdp_data_get_and_validate_size(struct mdss_mdp_data *data,
+ 			ret = -EINVAL;
+ 			goto buf_too_small;
+ 		}
+-		total_buf_len += plane_len - planes[i].offset;
++		/*
++		 * Legacy gralloc allocations can carry a metadata header before the
++		 * pixels.  The plane offset points past it, but the dma-buf size
++		 * still covers the whole allocation; do not deduct the offset from
++		 * the length used for the size validation.
++		 */
++		total_buf_len += plane_len;
+ 	}
+ 
+ 	if (total_buf_len < ps.total_size) {

@@ -1,5 +1,7 @@
 boot fail
+
 I downloaded it, patched it, and re-uploaded it
+link https://github.com/lehoangpro0815-droid/j2y18lte-los24/releases/tag/los24-armv7-system-20261230
 # j2y18lte — LineageOS 24.0 (Android 17), armv7, no vendor partition
 
 Port of **LineageOS 24.0 / Android 17** to the **Samsung Galaxy J2 Pro 2018**
